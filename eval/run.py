@@ -78,6 +78,10 @@ async def run_cut(cut, args, settings: Settings) -> dict:
                             if ctx.verdicts.get(c.id) and ctx.verdicts[c.id].verdict == "confirmed")
         out_ = Counter(prefix(c.source) for c in ctx.candidates if c.id in emitted)
         funnel = {k: [proposed[k], confirmed[k], out_[k]] for k in sorted(proposed)}
+        (job_dir / "context.json").write_text(json.dumps(dict(
+            cast=[c.model_dump() for c in ctx.cast], scenes=[s.model_dump() for s in ctx.scenes],
+            shots=[s.model_dump() for s in ctx.shots], lines=[dict(id=l.id, start=l.start, end=l.end, text=l.text, shot=l.shot) for l in ctx.lines],
+            factsheets={k: v.model_dump() for k, v in ctx.factsheets.items()}), indent=1), encoding="utf-8")
         (job_dir / "candidates.json").write_text(json.dumps(
             [dict(c.model_dump(), verdict=ctx.verdicts[c.id].model_dump() if c.id in ctx.verdicts else None,
                   emitted=c.id in emitted) for c in ctx.candidates], indent=1), encoding="utf-8")

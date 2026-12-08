@@ -72,10 +72,15 @@ def test_appearances_exclude_flashback(ctx_cast):
 async def test_changes_become_candidates(ctx_cast):
     d = CharacterDiff(changes=[LookChange(attribute="hair", shot_a=3, shot_b=5, what_changed="dark to red"),
                                LookChange(attribute="top", shot_a=3, shot_b=99, what_changed="x")])
-    llm = FakeLLM({"consistency_character": [d], "consistency_scene": [SceneDiff(changes=[])] * 4})
+    log = CharacterDiff(changes=[LookChange(attribute="outerwear", shot_a=3, shot_b=5, what_changed="vest to coat"),
+                                 LookChange(attribute="hair", shot_a=3, shot_b=5, what_changed="dark to red")])
+    llm = FakeLLM({"consistency_character": [d], "consistency_log": [log],
+                   "consistency_scene": [SceneDiff(changes=[])] * 4})
     await consistency_stage(ctx_cast, llm)
     c = [x for x in ctx_cast.candidates if x.category == "Character consistency"]
-    assert [(x.shot, x.other_shot, x.severity_hint, x.source) for x in c] == [(5, 3, "critical", "look:hair:Elias")]
+    assert sorted((x.shot, x.other_shot, x.severity_hint, x.source) for x in c) == [
+        (5, 3, "critical", "look:hair:Elias"), (5, 3, "critical", "look:outerwear:Elias")]
+    assert not [call for call in llm.calls if call["stage"] == "consistency_log"][0]["images"]
 
 
 def test_to_box():

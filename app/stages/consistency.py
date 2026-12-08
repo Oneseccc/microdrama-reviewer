@@ -73,6 +73,19 @@ Rules:
 Return an empty list if there are no jumps."""
 
 
+LOG_PROMPT = """A continuity log for one character, {label}, in a short drama that plays out over one continuous
+stretch of story time. Each row is how a logger described the character in one shot (S-number). Different loggers
+wrote different rows, so wording varies; ignore mere rewording ("dark" vs "dark brown", "vest" vs "sleeveless coat").
+
+{rows}
+
+List the places where the log shows the character actually looking different between two shots: a different
+garment type or colour (top, outerwear, bottoms), sleeves versus no sleeves, a different hair colour or style,
+glasses of a different shape or colour, glasses on versus off. Ignore rows that say "not visible". Give the nearest
+pair of shots for each change (shot_a earlier, shot_b later) and say what it was and what it became. At most 6
+changes, the largest first. Return an empty list if the rows agree."""
+
+
 def appearances(ctx, label: str, max_shots: int = 16) -> list[int]:
     skip = flashback_shots(ctx)
     found = []
@@ -111,7 +124,20 @@ async def consistency_stage(ctx, llm) -> None:
                 images=[(f"S{i}", keyframe_path(ctx, i, "mid")) for i in shots])
         except LLMError:
             return
-        for ch in diff.changes:
+        changes = list(diff.changes)
+        try:
+            from_log: CharacterDiff = await llm.ask(
+                model=m.propose_model, schema=CharacterDiff, stage="consistency_log", effort="medium",
+                prompt=LOG_PROMPT.format(label=member.label, rows="
+".join(rows)))
+            seen = {(ch.attribute, min(ch.shot_a, ch.shot_b), max(ch.shot_a, ch.shot_b)) for ch in changes}
+            for ch in from_log.changes[:6]:
+                key = (ch.attribute, min(ch.shot_a, ch.shot_b), max(ch.shot_a, ch.shot_b))
+                if key not in seen and not any(c.attribute == ch.attribute for c in changes):
+                    changes.append(ch)
+        except LLMError:
+            pass
+        for ch in changes:
             if ch.shot_a not in shots or ch.shot_b not in shots or ch.shot_a == ch.shot_b:
                 continue
             a, b = sorted((ch.shot_a, ch.shot_b))
