@@ -39,3 +39,28 @@ export function parseRange(header: string | null, size: number): { offset: numbe
   if (end < start) return null;
   return { offset: start, length: end - start + 1 };
 }
+
+function sameText(a: string, b: string): boolean {
+  // Compares every character whatever the result, so the time taken does not reveal how much matched.
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+
+/** Checks an "Authorization: Basic ..." header. With no password configured nobody gets in. */
+export function authorized(header: string | null, user: string | undefined, password: string | undefined): boolean {
+  if (!user || !password) return false;
+  const m = /^Basic\s+([A-Za-z0-9+/=]+)$/i.exec(header ?? "");
+  if (!m) return false;
+  let decoded: string;
+  try {
+    decoded = atob(m[1]);
+  } catch {
+    return false;
+  }
+  const at = decoded.indexOf(":");
+  if (at < 0) return false;
+  const okUser = sameText(decoded.slice(0, at), user);
+  const okPassword = sameText(decoded.slice(at + 1), password);
+  return okUser && okPassword;
+}

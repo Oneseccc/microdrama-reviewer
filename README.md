@@ -6,6 +6,8 @@ video, and clicking one seeks the player to that moment.
 
 **Live:** https://review.theboringit.com (videos up to 100 seconds and 150 MB)
 
+The live site asks for a user name and password, because every review spends model credits.
+
 The one-page write-up of the approach and results is in [WRITEUP.md](WRITEUP.md).
 
 ## What it checks
@@ -154,6 +156,7 @@ npm install
 npx wrangler r2 bucket create microdrama-reviewer
 npx wrangler r2 bucket cors set microdrama-reviewer --file cors.json
 npx wrangler secret put OPENROUTER_API_KEY   # also GEMINI_API_KEY, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+npx wrangler secret put AUTH_USER            # sign-in for the site; also AUTH_PASSWORD. Without both, nobody gets in
 npx wrangler deploy                          # needs Docker running to build the container image
 ```
 

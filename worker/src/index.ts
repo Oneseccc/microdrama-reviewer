@@ -1,5 +1,5 @@
 import { AwsClient } from "aws4fetch";
-import { jobView, parseRange } from "./lib";
+import { authorized, jobView, parseRange } from "./lib";
 
 export { ReviewRunner } from "./runner";
 
@@ -17,6 +17,8 @@ export interface Env {
   DEFECT_STRATEGY: string;
   LIPSYNC_STRATEGY: string;
   KEEP_WARM: string;
+  AUTH_USER: string;
+  AUTH_PASSWORD: string;
 }
 
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
@@ -59,6 +61,12 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (!authorized(request.headers.get("authorization"), env.AUTH_USER, env.AUTH_PASSWORD)) {
+      return new Response("Sign in to use the Episode Reviewer.", {
+        status: 401,
+        headers: { "WWW-Authenticate": 'Basic realm="Episode Reviewer", charset="UTF-8"', "Cache-Control": "no-store" },
+      });
+    }
     try {
       if (path === "/api/uploads" && request.method === "POST") {
         const id = crypto.randomUUID();
