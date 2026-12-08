@@ -13,7 +13,6 @@ from app.llm.base import LLM, LLMError, VideoRef
 from app.llm.cache import DiskCache, cache_key, file_digest
 from app.llm.openrouter import image_bytes
 
-MAX_UPLOAD_BYTES = 90 * 1024 * 1024
 
 
 def google_model_id(model: str) -> str:
@@ -49,13 +48,14 @@ class GoogleLLM(LLM):
         async with self._upload_lock:
             if path in self._uploads:
                 return self._uploads[path]
-            src = path
-            if path.stat().st_size > MAX_UPLOAD_BYTES:  # stay under Cloudflare's outbound body limit
-                src = path.with_name(path.stem + "_upload.mp4")
-                if not src.exists():
-                    await asyncio.to_thread(subprocess.run, [
-                        "ffmpeg", "-v", "error", "-y", "-i", str(path), "-c:v", "libx264", "-preset", "veryfast",
-                        "-crf", "27", "-c:a", "copy", str(src)], check=True, capture_output=True)
+            # Upload a smaller copy (same duration and frame rate, so offsets are unchanged): faster to send,
+            # and always under Cloudflare's outbound body limit. Gemini resamples frames anyway.
+            src = path.with_name(path.stem + "_upload.mp4")
+            if not src.exists():
+                await asyncio.to_thread(subprocess.run, [
+                    "ffmpeg", "-v", "error", "-y", "-i", str(path), "-vf", "scale=-2:'min(1280,ih)'",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-c:a", "aac", "-b:a", "96k",
+                    str(src)], check=True, capture_output=True)
             f = await self._client.aio.files.upload(file=str(src), config={"mime_type": "video/mp4"})
             for _ in range(180):
                 state = getattr(f.state, "name", str(f.state))

@@ -1,0 +1,92 @@
+"""Runs one review: ingest, then every registered stage in order, each isolated from the others' failures."""
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Awaitable, Callable
+
+from app.config import MAX_DURATION_S, Settings, settings_valid
+from app.context import CostLedger, ReviewContext
+from app.llm.base import LLM
+from app.media import MediaError, extract_audio, make_proxy, probe
+from app.schemas import Review
+from app.shots import detect_shots
+
+log = logging.getLogger(__name__)
+
+Stage = Callable[[ReviewContext, LLM], Awaitable[None]]
+STAGES: list[tuple[str, Stage]] = []
+
+
+class TooLong(MediaError):
+    pass
+
+
+def register(name: str):
+    def deco(fn: Stage) -> Stage:
+        STAGES.append((name, fn))
+        return fn
+    return deco
+
+
+def load_settings() -> Settings:
+    try:
+        s = Settings(backend=os.environ.get("BACKEND", "openrouter"),
+                     defect_strategy=os.environ.get("DEFECT_STRATEGY", "frames"),
+                     lipsync_strategy=os.environ.get("LIPSYNC_STRATEGY", "frames"))
+    except ValueError:
+        log.warning("invalid settings in the environment; using defaults")
+        return Settings()
+    if not settings_valid(s):
+        log.warning("native strategies need the google backend; using defaults")
+        return Settings()
+    return s
+
+
+def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: Path | None = None) -> LLM:
+    from app.llm.cache import DiskCache
+    from app.llm.google import GoogleLLM
+    from app.llm.openrouter import OpenRouterLLM
+    from app.llm.router import Router
+
+    cache = DiskCache(cache_dir or (job_dir / "cache"))
+    openrouter = OpenRouterLLM(ledger, cache, os.environ.get("OPENROUTER_API_KEY", ""), job_dir)
+    google = GoogleLLM(ledger, cache, os.environ["GEMINI_API_KEY"]) if os.environ.get("GEMINI_API_KEY") else None
+    return Router(settings.backend if google else "openrouter", openrouter, google)
+
+
+async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, llm: LLM,
+                     progress: Callable[[str, float], None] | None = None,
+                     ledger: CostLedger | None = None) -> Review:
+    started = time.monotonic()
+    job_dir = Path(job_dir)
+    job_dir.mkdir(parents=True, exist_ok=True)
+    progress = progress or (lambda stage, frac: None)
+    ctx = ReviewContext(job_dir=job_dir, mode=mode, settings=settings, progress=progress)
+    if ledger is not None:
+        ctx.ledger = ledger
+
+    progress("ingest", 0.0)
+    info = probe(src)
+    if info.duration > MAX_DURATION_S:
+        raise TooLong("The video is longer than 5 minutes.")
+    proxy = job_dir / "proxy.mp4"
+    if not proxy.exists():
+        make_proxy(src, proxy)
+    info = probe(proxy)
+    ctx.video, ctx.duration, ctx.width, ctx.height, ctx.fps = proxy, info.duration, info.width, info.height, info.fps
+    ctx.audio = extract_audio(proxy, job_dir / "audio.wav")
+    ctx.shots = detect_shots(proxy, info.duration)
+
+    stages = list(STAGES)
+    for n, (name, stage) in enumerate(stages):
+        progress(name, n / max(1, len(stages)))
+        try:
+            await stage(ctx, llm)
+        except Exception as exc:  # one failed stage must never fail the review
+            log.exception("stage %s failed", name)
+            ctx.warnings.append(f"{name}: {exc}")
+    progress("done", 1.0)
+    return Review(issues=ctx.issues, warnings=ctx.warnings, cost_usd=ctx.ledger.total_usd(),
+                  seconds=time.monotonic() - started, mode=mode, backend=settings.backend,
+                  cost_by_stage=ctx.ledger.by_stage())
