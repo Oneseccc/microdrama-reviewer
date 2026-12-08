@@ -69,3 +69,6 @@ def settings_valid(s: Settings) -> bool:
     if s.backend != "google" and "native" in (s.defect_strategy, s.lipsync_strategy):
         return False
     return True
+
+REVIEWER_FILTER = True
+EDITORIAL_CAP_DIVISOR = 2.0
