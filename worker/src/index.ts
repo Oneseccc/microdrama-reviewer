@@ -83,6 +83,10 @@ export default {
       });
     }
     try {
+      if (path === "/api/limit" && request.method === "GET") {
+        const used = (await startedIds(env)).length, max = maxReviews(env);
+        return json({ used, max, left: Math.max(0, max - used) });
+      }
       if (path === "/api/uploads" && request.method === "POST") {
         if ((await startedIds(env)).length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
         const id = crypto.randomUUID();

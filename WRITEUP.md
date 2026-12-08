@@ -22,18 +22,19 @@ pass, and it invents timecodes. I split the job into stages that each do one of 
 
 ## Results
 
-Two episodes, one run each, so these are indications and not stable rates.
+Three episodes, one run each, so these are indications and not stable rates.
 
 | Episode | Reference notes | Single prompt (baseline) | This system, strict–lenient | Issues written | Median timecode error |
 |---|---|---|---|---|---|
 | A, 87 s | 38 | 0 found | 9–14 found (24–37%) | 32 | 0.8 s |
 | B, 166 s | 14 | 0–2 found | 1–4 found (7–29%) | 45 | 1.6 s |
+| C, 156 s | 16 | not run | 2–5 found (12–31%) | 44 | 0.9 s |
 
-Share of the system's issues that matched a reference note: 28–44% on A, 2–9% on B. Some unmatched issues are real
+Share of the system's issues that matched a reference note: 28–44% on A, 2–9% on B, 5–11% on C. Some unmatched issues are real
 (for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
 this understates precision by an amount I could not measure.
 
-Cost and speed: $5.47 and about 12 minutes for the 87-second episode. Roughly 80% of the cost is Gemini video input.
+Cost and speed: $5.47 and about 12 minutes for the 87-second episode; $7.36 and 13 minutes for the 156-second one. Roughly 80% of the cost is Gemini video input.
 
 ## What worked and what did not
 
@@ -51,7 +52,7 @@ Cost and speed: $5.47 and about 12 minutes for the 87-second episode. Roughly 80
 
 ## What I would do next
 
-1. Test on more episodes; two is too few to tune on.
+1. Test on more episodes; three is too few to tune on.
 2. Improve voice and delivery review, which is where most missed notes on B are.
 3. Cut cost and time: fewer fact-sheet calls, batch pricing, and a cheaper mode already present in the code.
 4. Ask how a real issue that the strategist did not note is scored, and set the note limits accordingly.

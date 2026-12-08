@@ -71,7 +71,7 @@ Why these choices:
 
 ## Experiments
 
-Two reference episodes, one run per row. "Found" is how many of the strategists' notes the system matched: strict
+Three reference episodes, one run per row. "Found" is how many of the strategists' notes the system matched: strict
 (same problem) to lenient (same moment and same concern). A single run is an indication, not a stable rate.
 
 **Episode A (87 s, 38 reference notes)**
@@ -96,6 +96,12 @@ Two reference episodes, one run per row. "Found" is how many of the strategists'
 | Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | $4.00 | 682 s |
 | Models above, ranking that puts judgement notes before rule notes | 1–4 | 52 | as row 2 | as row 2 |
 | **Current: models above, plus a limit per kind of note** | **1–4** | **45** | **$7.75** | **about 950 s** |
+
+**Episode C (156 s, 16 reference notes, a series the system had not seen before)**
+
+| Set-up | Found (strict–lenient) | Issues written | Cost | Time |
+|---|---|---|---|---|
+| **Current: models above, plus a limit per kind of note** | **2–5** | **44** | **$7.36** | **789 s** |
 
 What the experiments showed:
 
@@ -137,7 +143,8 @@ Open http://localhost:8000. With `R2_BUCKET` empty, uploads and results are kept
 | `BACKEND` | `google` (recommended), `openrouter` | where Gemini calls go; Claude always goes through OpenRouter |
 | `DEFECT_STRATEGY`, `LIPSYNC_STRATEGY` | `native`, `frames` | `native` sends video at 4 fps and needs `BACKEND=google` |
 
-A review of an 87-second episode cost $5.47 and took about 12 minutes in testing.
+A review of an 87-second episode cost $5.47 and took about 12 minutes in testing; a 156-second one cost $7.36 and
+took about 13 minutes.
 
 ## Tests
 
@@ -177,7 +184,7 @@ Model answers are cached on disk, so re-scoring an unchanged stage costs nothing
 
 ## Known limits
 
-- Tested on two episodes only; results differ a lot between them (see the write-up).
+- Tested on three episodes only; results differ a lot between them (see the write-up).
 - It writes more notes than a human reviewer does.
 - Voice and acting notes are the weakest area.
 - Lip-sync and distorted-hand checks are implemented but had no confirmed catch on the test episodes.
