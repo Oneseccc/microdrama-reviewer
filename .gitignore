@@ -1,0 +1,16 @@
+microdrama-review-examples/
+research_notes/
+reports/
+docs/superpowers/
+.superpowers/
+eval/local/
+eval/out/
+*.pdf
+.env
+.dev.vars
+data/
+.venv/
+__pycache__/
+tests/.cache/
+node_modules/
+.wrangler/
