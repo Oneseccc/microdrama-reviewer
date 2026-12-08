@@ -26,6 +26,15 @@ def google_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     return input_tokens / 1e6 * price_in + output_tokens / 1e6 * price_out
 
 
+def classify(code: int) -> str:
+    """retry: transient; fallback: this account cannot serve the call (billing, quota, permission); fatal: bad request."""
+    if code in (402, 403):
+        return "fallback"
+    if code in (408, 429) or code >= 500:
+        return "retry"
+    return "fatal"
+
+
 class GoogleLLM(LLM):
     backend = "google"
 
@@ -125,8 +134,9 @@ class GoogleLLM(LLM):
                 except errors.APIError as exc:
                     code = getattr(exc, "code", 0) or 0
                     last = f"Google {code}: {str(getattr(exc, 'message', exc))[:200]}"
-                    if code not in (408, 429) and code < 500:
-                        raise LLMError(last, retryable=False) from exc
+                    kind = classify(code)
+                    if kind != "retry":
+                        raise LLMError(last, retryable=kind == "fallback") from exc
                 except Exception as exc:  # network errors
                     last = f"connection error: {exc.__class__.__name__}"
                 else:

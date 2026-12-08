@@ -140,3 +140,10 @@ async def test_google_upload_failure_is_retryable(tmp_path, synthetic_video, mon
         await g.ask(model="google/gemini-4-hydrogen", prompt="p", schema=R, stage="s",
                     video=VideoRef(path=synthetic_video, start=0, end=1))
     assert e.value.retryable
+
+
+def test_google_billing_errors_fall_back_without_retrying():
+    from app.llm.google import classify
+    assert classify(402) == "fallback" and classify(403) == "fallback"
+    assert classify(429) == "retry" and classify(503) == "retry"
+    assert classify(400) == "fatal"
