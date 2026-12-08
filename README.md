@@ -194,4 +194,5 @@ Model answers are cached on disk, so re-scoring an unchanged stage costs nothing
 - Tested on three episodes only; results differ a lot between them (see the write-up).
 - It writes more notes than a human reviewer does.
 - Voice and acting notes are the weakest area.
-- Lip-sync and distorted-hand checks are implemented but had no confirmed catch on the test episodes.
+- Lip-sync and glitch checks each produced one verified flag (episode C), but no reference note covers them, so
+  their accuracy is unmeasured. The distorted-hand check had no catch on the test episodes.

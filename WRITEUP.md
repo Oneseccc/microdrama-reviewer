@@ -45,7 +45,8 @@ the code does not yet request a tier.
   text, clothing changes, timecodes.
 - **Weak:** episode B's notes are mostly about voice and acting (too flat, too robotic, not loud enough). The system
   found few of these. It also writes about three times as many notes as the strategist did on B.
-- **Unproven:** lip-sync and distorted hands are implemented, but neither test episode gave a confirmed catch.
+- **Unmeasured:** lip-sync and glitch checks each produced one verified flag on episode C, but no reference note
+  covers them. The distorted-hand check had no catch on the test episodes.
 - **Tried and rejected:**
   - Everything through one gateway (OpenRouter): 10 found on A against 12–15 with Gemini called directly, because the
     gateway gives no control over video frame rate or resolution.
