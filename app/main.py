@@ -20,6 +20,13 @@ ID = re.compile(r"^[0-9a-f-]{8,64}$")
 class JobRequest(BaseModel):
     id: str
     mode: str = "best"
+    openrouter_key: str | None = None
+    gemini_key: str | None = None
+
+    def keys(self) -> dict[str, str] | None:
+        if not self.openrouter_key:
+            return None
+        return dict(openrouter=self.openrouter_key.strip(), gemini=(self.gemini_key or "").strip())
 
 
 def create_app() -> FastAPI:
@@ -49,7 +56,7 @@ def create_app() -> FastAPI:
 
     @app.post("/jobs", status_code=202)
     async def jobs(req: JobRequest):
-        runner.submit(check(req.id), req.mode)
+        runner.submit(check(req.id), req.mode, req.keys())
         return {"id": req.id}
 
     if isinstance(storage, LocalStorage):
@@ -69,7 +76,7 @@ def create_app() -> FastAPI:
 
         @app.post("/api/reviews")
         async def start(req: JobRequest):
-            runner.submit(check(req.id), req.mode)
+            runner.submit(check(req.id), req.mode, req.keys())
             return {"id": req.id}
 
         @app.get("/api/reviews/{id}")

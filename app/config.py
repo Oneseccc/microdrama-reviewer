@@ -63,7 +63,7 @@ PRICES: dict[str, tuple[float, float]] = {
 
 MAX_UPLOAD_BYTES = 150 * 1024 * 1024
 MAX_DURATION_S = 300.0  # ceiling for local scoring runs
-MAX_UPLOAD_DURATION_S = 100.0  # ceiling for videos uploaded through the site
+MAX_UPLOAD_DURATION_S = 300.0  # ceiling for videos uploaded through the site
 CLIP_HEIGHT = 960
 BRIEF_FINDINGS_CAP: int | None = None
 WHOLE_EPISODE_AS_FRAMES = False

@@ -17,7 +17,7 @@ def storage(tmp_path):
 @pytest.fixture
 def runner(storage, tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "STAGES", [])
-    monkeypatch.setattr(jobs, "make_llm", lambda ledger, settings, job_dir: FakeLLM({}))
+    monkeypatch.setattr(jobs, "make_llm", lambda ledger, settings, job_dir, keys=None: FakeLLM({}))
     monkeypatch.setattr(jobs, "install_stages", lambda: None)
     return JobRunner(storage, tmp_path / "work", heartbeat_s=0.05)
 
@@ -58,7 +58,7 @@ async def test_job_not_a_video_fails_plainly(storage, runner, tmp_path):
 async def test_job_too_long_fails_plainly(storage, runner, long_video):
     storage.put_file("uploads/j3/source", long_video, "video/mp4")
     runner.submit("j3", "best")
-    assert (await wait_done(storage, "j3"))["error"] == "The video is longer than 100 seconds."
+    assert (await wait_done(storage, "j3"))["error"] == "The video is longer than 300 seconds."
 
 
 async def test_missing_upload_fails_plainly(storage, runner):
@@ -120,3 +120,29 @@ def test_concurrent_json_writes_never_fail(tmp_path):
         results = list(pool.map(write, range(200)))
     assert s.get_json("jobs/x/job.json")["n"] in range(200)
     assert all(r is None or "n" in r for r in results)
+
+
+async def test_live_site_needs_the_visitors_own_keys(storage, runner, synthetic_video, monkeypatch):
+    monkeypatch.setenv("REQUIRE_USER_KEYS", "1")
+    storage.put_file("uploads/k1/source", synthetic_video, "video/mp4")
+    runner.submit("k1", "best")
+    assert (await wait_done(storage, "k1"))["error"] == "Enter your OpenRouter API key to run a review."
+
+
+async def test_visitors_keys_are_used_and_never_stored(storage, runner, synthetic_video, monkeypatch):
+    monkeypatch.setenv("REQUIRE_USER_KEYS", "1")
+    seen = {}
+
+    def fake(ledger, settings, job_dir, keys=None):
+        seen.update(keys=keys, backend=settings.backend)
+        return FakeLLM({})
+
+    monkeypatch.setattr(jobs, "make_llm", fake)
+    storage.put_json("spend/total.json", {"total": 9999})  # the owner's budget does not apply to a visitor's keys
+    storage.put_file("uploads/k2/source", synthetic_video, "video/mp4")
+    runner.submit("k2", "best", dict(openrouter="sk-or-visitor-secret", gemini=""))
+    job = await wait_done(storage, "k2")
+    assert job["status"] == "done"
+    assert seen == dict(keys=dict(openrouter="sk-or-visitor-secret", gemini=""), backend="openrouter")
+    stored = "".join(p.read_text(errors="ignore") for p in storage.root.rglob("*.json"))
+    assert "sk-or-visitor-secret" not in stored

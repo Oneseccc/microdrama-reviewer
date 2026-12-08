@@ -62,8 +62,7 @@ export class ReviewRunner extends DurableObject<Env> {
         instance: "standard-3",
         enableInternet: true,
         env: {
-          OPENROUTER_API_KEY: env.OPENROUTER_API_KEY ?? "",
-          GEMINI_API_KEY: env.GEMINI_API_KEY ?? "",
+          REQUIRE_USER_KEYS: "1", // the container holds no model keys of its own; each review brings the visitor's
           R2_ACCOUNT_ID: env.R2_ACCOUNT_ID ?? "",
           R2_ACCESS_KEY_ID: env.R2_ACCESS_KEY_ID ?? "",
           R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY ?? "",

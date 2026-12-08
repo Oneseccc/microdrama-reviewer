@@ -26,6 +26,16 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
   #start { text-align:center; padding:48px 18px; margin-bottom:20px; }
   #start p { color:var(--muted); margin:8px 0 18px; }
+  #keys { text-align:left; max-width:560px; margin:0 auto 20px; }
+  #keys .why { border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  #keys .why p { margin:8px 0 0; font-size:14px; }
+  #keys label { display:block; font-weight:600; margin-top:12px; }
+  #keys input { width:100%; margin-top:6px; padding:9px 11px; border-radius:8px; border:1px solid var(--line);
+                background:var(--bg); color:var(--ink); font:inherit; }
+  #keys input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  #keys .hint { font-size:13px; margin:6px 0 0; }
+  #keys a { color:var(--accent); }
+  #keys .req, #keys .opt { font-weight:400; font-size:12px; color:var(--muted); margin-left:6px; }
   .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:12px 0 6px; }
   .bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
   #review { display:none; grid-template-columns:minmax(260px, 380px) 1fr; gap:20px; align-items:start; }
@@ -78,7 +88,26 @@
 <main>
   <section id="start" class="card">
     <h2 style="margin:0">Upload an episode</h2>
-    <p id="startHint">One video file, up to 100 seconds and 150 MB. The review takes a few minutes.</p>
+    <p id="startHint">One video file, up to 5 minutes and 150 MB. The review takes 10 to 15 minutes.</p>
+    <div id="keys" style="display:none">
+      <div class="why">
+        <strong>This demo runs on your own API keys.</strong>
+        <p>This is a take-home project. I have already spent more than 100 euros of my own money on model calls while
+        building and testing it, and each review costs several dollars, so I cannot pay for further reviews myself.
+        A review of a 90-second episode costs roughly $6 to $9 on your accounts; a 3-minute one roughly $10 to $13.</p>
+        <p>Your keys are sent over HTTPS, used only for the review you start, and never stored on the server or written
+        to any log. They stay in this browser tab until you close it. You can set a spending limit on a key, and
+        delete it afterwards.</p>
+      </div>
+      <label for="orKey">OpenRouter API key <span class="req">required</span></label>
+      <input id="orKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-...">
+      <p class="hint">Runs Claude, which double-checks every visual finding.
+        <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">Get a key</a></p>
+      <label for="gmKey">Google Gemini API key <span class="opt">recommended</span></label>
+      <input id="gmKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
+      <p class="hint">Lets Gemini watch the video at full frame rate, which finds more issues. Without it, everything
+        runs through OpenRouter. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key</a></p>
+    </div>
     <label class="filebtn">Choose video<input id="file" type="file" accept="video/*" hidden></label>
   </section>
   <section id="stepsCard" class="card">
@@ -147,7 +176,7 @@ function fail(message, canRetry, state) {
   setStep(ORDER[Math.max(0, reached)], state || "failed");
   $("stepsHead").textContent = state === "rejected" ? "rejected" : "failed";
   $("error").textContent = message; show($("error"), true); show($("retry"), !!canRetry, "inline-block");
-  if (!canRetry) show($("start"), true);
+  if (!canRetry || needKeys) show($("start"), true);  // with keys in play, a failure may be a wrong key to correct
 }
 
 async function api(path, options) {
@@ -170,7 +199,17 @@ function put(url, file, onProgress) {
   });
 }
 
-const MAX_SECONDS = 100;
+const MAX_SECONDS = 300;
+let needKeys = false;
+const KEY_FIELDS = { orKey: "reviewer.openrouterKey", gmKey: "reviewer.geminiKey" };
+/** Keys live in this tab only (sessionStorage), so "Run again" works after a reload; closing the tab forgets them. */
+function loadKeys() {
+  for (const [id, name] of Object.entries(KEY_FIELDS)) {
+    try { $(id).value = sessionStorage.getItem(name) || ""; } catch (e) {}
+    $(id).oninput = () => { try { sessionStorage.setItem(name, $(id).value.trim()); } catch (e) {} };
+  }
+}
+const keyOf = (id) => $(id).value.trim();
 function videoSeconds(file) {
   return new Promise((resolve) => {
     const v = document.createElement("video"), url = URL.createObjectURL(file);
@@ -186,6 +225,7 @@ function videoSeconds(file) {
 async function refreshQuota() {
   try {
     const q = await api("/api/limit"), el = $("quota");
+    needKeys = !!q.keysRequired; show($("keys"), needKeys && !lastReview);
     el.innerHTML = ""; el.className = q.left === 0 ? "none" : "";
     const used = document.createElement("b"); used.textContent = q.used + " of " + q.max;
     const left = document.createElement("b"); left.textContent = q.left + " left";
@@ -199,6 +239,7 @@ async function refreshQuota() {
 
 async function startUpload(file) {
   buildSteps(); reach("check");
+  if (needKeys && !keyOf("orKey")) { $("orKey").focus(); return fail("Enter your OpenRouter API key first.", false, "rejected"); }
   if (file.size > 150 * 1024 * 1024) return fail("The file is larger than 150 MB.", false, "rejected");
   const seconds = await videoSeconds(file);
   if (seconds !== null && isFinite(seconds) && seconds > MAX_SECONDS)
@@ -210,8 +251,9 @@ async function startUpload(file) {
     const up = await api("/api/uploads", { method: "POST" });
     currentId = up.id;
     await put(up.uploadUrl, file, (f) => setStep("upload", "loading", Math.round(f * 100) + "%"));
-    await startReview();
-  } catch (e) { fail(e.message); }
+  } catch (e) { return fail(e.message); }
+  // The video is uploaded: a failure from here on (a wrong key, say) can be run again without uploading it twice.
+  try { await startReview(); } catch (e) { fail(e.message, true); }
 }
 
 async function startReview() {
@@ -219,7 +261,7 @@ async function startReview() {
   show($("error"), false); show($("retry"), false);
   reach("queued");
   await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: currentId, mode: "best" }) });
+    body: JSON.stringify({ id: currentId, mode: "best", openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey") }) });
   history.replaceState(null, "", "?id=" + currentId);
   refreshQuota();
   poll();
@@ -278,7 +320,12 @@ function render(review) {
 }
 
 $("file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) startUpload(f); };
-$("retry").onclick = () => { buildSteps(); startReview().catch((e) => fail(e.message, true)); };
+$("retry").onclick = () => {
+  buildSteps();
+  if (needKeys && !keyOf("orKey")) { show($("start"), true); $("orKey").focus(); return fail("Enter your OpenRouter API key, then run again.", true); }
+  startReview().catch((e) => fail(e.message, true));
+};
+loadKeys();
 $("again").onclick = () => { location.href = location.pathname; };
 refreshQuota();
 const existing = new URLSearchParams(location.search).get("id");

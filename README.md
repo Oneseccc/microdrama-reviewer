@@ -4,9 +4,11 @@ An AI reviewer for short vertical drama episodes. Upload one episode; it returns
 timecode, a category, a one-sentence description and a severity (critical or minor). The issues sit next to the
 video, and clicking one seeks the player to that moment.
 
-**Live:** https://review.theboringit.com (videos up to 100 seconds and 150 MB)
+**Live:** https://review.theboringit.com (videos up to 5 minutes and 150 MB)
 
-The live site asks for a user name and password, because every review spends model credits. It also stops
+The live site asks for a user name and password, and each review runs on the visitor's own OpenRouter key (required)
+and Gemini API key (recommended). The keys are checked with each provider, passed to the review in memory and never
+stored. With no Gemini key, everything runs through OpenRouter, which finds fewer issues. It also stops
 accepting videos after `MAX_REVIEWS` (3) have been reviewed; deleting `limits/reviews.json` in the R2 bucket resets the count.
 
 The one-page write-up of the approach and results is in [WRITEUP.md](WRITEUP.md).
@@ -176,7 +178,7 @@ cd worker
 npm install
 npx wrangler r2 bucket create microdrama-reviewer
 npx wrangler r2 bucket cors set microdrama-reviewer --file cors.json
-npx wrangler secret put OPENROUTER_API_KEY   # also GEMINI_API_KEY, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+npx wrangler secret put R2_ACCOUNT_ID        # also R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (no model keys: visitors bring their own)
 npx wrangler secret put AUTH_USER            # sign-in for the site; also AUTH_PASSWORD. Without both, nobody gets in
 npx wrangler deploy                          # needs Docker running to build the container image
 ```

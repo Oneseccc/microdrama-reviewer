@@ -43,15 +43,19 @@ def load_settings() -> Settings:
     return s
 
 
-def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: Path | None = None) -> LLM:
+def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: Path | None = None,
+             keys: dict[str, str] | None = None) -> LLM:
+    """`keys` (openrouter, gemini) are a visitor's own keys for one review; without them the environment's are used."""
     from app.llm.cache import DiskCache
     from app.llm.google import GoogleLLM
     from app.llm.openrouter import OpenRouterLLM
     from app.llm.router import Router
 
     cache = DiskCache(cache_dir or (job_dir / "cache"))
-    openrouter = OpenRouterLLM(ledger, cache, os.environ.get("OPENROUTER_API_KEY", ""), job_dir)
-    google = GoogleLLM(ledger, cache, os.environ["GEMINI_API_KEY"]) if os.environ.get("GEMINI_API_KEY") else None
+    if keys is None:
+        keys = dict(openrouter=os.environ.get("OPENROUTER_API_KEY", ""), gemini=os.environ.get("GEMINI_API_KEY", ""))
+    openrouter = OpenRouterLLM(ledger, cache, keys.get("openrouter", ""), job_dir)
+    google = GoogleLLM(ledger, cache, keys["gemini"]) if keys.get("gemini") else None
     return Router(settings.backend if google else "openrouter", openrouter, google)
 
 

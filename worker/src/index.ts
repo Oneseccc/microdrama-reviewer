@@ -11,8 +11,6 @@ export interface Env {
   R2_ACCESS_KEY_ID: string;
   R2_SECRET_ACCESS_KEY: string;
   R2_BUCKET_NAME: string;
-  OPENROUTER_API_KEY: string;
-  GEMINI_API_KEY: string;
   BACKEND: string;
   DEFECT_STRATEGY: string;
   LIPSYNC_STRATEGY: string;
@@ -38,6 +36,28 @@ const maxReviews = (env: Env) => {
   const n = Number(env.MAX_REVIEWS);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; // a missing or broken setting accepts nothing
 };
+
+/** Asks each provider whether the visitor's key works. Both checks are free. Returns a message, or null if fine. */
+async function keyProblem(openrouterKey: string, geminiKey: string): Promise<string | null> {
+  try {
+    const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${openrouterKey}` } });
+    await r.body?.cancel();
+    if (r.status === 401 || r.status === 403) return "OpenRouter did not accept that API key.";
+  } catch {
+    // provider unreachable: let the review itself report it
+  }
+  if (geminiKey) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+        { headers: { "x-goog-api-key": geminiKey } });
+      await r.body?.cancel();
+      if (r.status === 400 || r.status === 401 || r.status === 403) return "Google did not accept that Gemini API key.";
+    } catch {
+      // same as above
+    }
+  }
+  return null;
+}
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const runner = (env: Env) => env.RUNNER.get(env.RUNNER.idFromName("main"));
@@ -85,7 +105,7 @@ export default {
     try {
       if (path === "/api/limit" && request.method === "GET") {
         const used = (await startedIds(env)).length, max = maxReviews(env);
-        return json({ used, max, left: Math.max(0, max - used) });
+        return json({ used, max, left: Math.max(0, max - used), keysRequired: true });
       }
       if (path === "/api/uploads" && request.method === "POST") {
         if ((await startedIds(env)).length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
@@ -93,7 +113,9 @@ export default {
         return json({ id, uploadUrl: await presignedUpload(env, id) });
       }
       if (path === "/api/reviews" && request.method === "POST") {
-        const body = (await request.json()) as { id?: string; mode?: string };
+        const body = (await request.json()) as { id?: string; mode?: string; openrouterKey?: string; geminiKey?: string };
+        const openrouterKey = (body.openrouterKey ?? "").trim();
+        const geminiKey = (body.geminiKey ?? "").trim();
         const id = body.id ?? "";
         if (!ID.test(id)) return json({ error: "Bad id." }, 400);
         const head = await env.BUCKET.head(`uploads/${id}/source`);
@@ -102,6 +124,11 @@ export default {
         const existing = await env.BUCKET.get(`jobs/${id}/job.json`);
         const existingJob = existing ? ((await existing.json()) as any) : null;
         if (!existingJob || existingJob.status !== "done") {
+          // Reviews run on the visitor's own keys. They are passed on in memory and never written anywhere.
+          if (!openrouterKey) return json({ error: "Enter your OpenRouter API key to run a review." }, 400);
+          if (openrouterKey.length > 300 || geminiKey.length > 300) return json({ error: "That key is too long." }, 400);
+          const problem = await keyProblem(openrouterKey, geminiKey);
+          if (problem) return json({ error: problem }, 400);
           const ids = await startedIds(env);
           if (!ids.includes(id)) { // running the same video again does not use another place
             if (ids.length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
@@ -114,7 +141,7 @@ export default {
           const r = await runner(env).fetch("http://runner/jobs", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id, mode: body.mode ?? "best" }),
+            body: JSON.stringify({ id, mode: body.mode ?? "best", openrouter_key: openrouterKey, gemini_key: geminiKey }),
           });
           if (!r.ok) return json({ error: "The review worker could not start. Please try again." }, 503);
         }
