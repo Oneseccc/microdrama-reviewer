@@ -88,7 +88,12 @@ class GoogleLLM(LLM):
 
         parts = []
         if video is not None:
-            f = await self._upload(video.path)
+            try:
+                f = await self._upload(video.path)
+            except LLMError:
+                raise
+            except Exception as exc:  # quota, spend cap or network failure during upload
+                raise LLMError(f"Google upload failed: {str(exc)[:160]}", retryable=True) from exc
             meta = types.VideoMetadata(fps=video.fps)
             if video.start is not None:
                 meta.start_offset = f"{video.start:.3f}s"

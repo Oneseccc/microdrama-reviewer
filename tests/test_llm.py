@@ -125,3 +125,18 @@ def test_cache_roundtrip_and_key(tmp_path):
     c.put(k, "v")
     assert c.get(k) == "v"
     assert cache_key("m", "p", "2.0") != cache_key("m", "p", "4.0")
+
+
+async def test_google_upload_failure_is_retryable(tmp_path, synthetic_video, monkeypatch):
+    from app.llm.google import GoogleLLM
+
+    g = GoogleLLM(CostLedger(), DiskCache(tmp_path), "k")
+
+    async def boom(**kw):
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    monkeypatch.setattr(g._client.aio.files, "upload", boom)
+    with pytest.raises(LLMError) as e:
+        await g.ask(model="google/gemini-4-hydrogen", prompt="p", schema=R, stage="s",
+                    video=VideoRef(path=synthetic_video, start=0, end=1))
+    assert e.value.retryable
