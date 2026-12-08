@@ -16,7 +16,7 @@ def _ff(args: list[str], out: Path) -> Path:
 
 def _three_colours(with_audio: bool) -> list[str]:
     args: list[str] = []
-    for colour in ("red", "green", "blue"):
+    for colour in ("black", "white", "red"):
         args += ["-f", "lavfi", "-i", f"color=c={colour}:s=360x640:r=30:d=2"]
     if with_audio:
         args += ["-f", "lavfi", "-i", "sine=frequency=440:duration=6"]
