@@ -106,3 +106,17 @@ def test_local_api_flow(tmp_path, monkeypatch, synthetic_video):
         assert r.status_code == 206 and len(r.content) == 100
         assert client.get("/api/reviews/00000000-0000").status_code == 404
         assert client.get("/").status_code == 200
+
+
+def test_concurrent_json_writes_never_fail(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    s = LocalStorage(tmp_path)
+
+    def write(n):
+        s.put_json("jobs/x/job.json", {"n": n})
+        return s.get_json("jobs/x/job.json")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(write, range(200)))
+    assert s.get_json("jobs/x/job.json")["n"] in range(200)
+    assert all(r is None or "n" in r for r in results)

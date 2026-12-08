@@ -2,7 +2,9 @@
 import json
 import os
 import shutil
+import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Protocol
 
@@ -19,6 +21,7 @@ class LocalStorage:
     def __init__(self, root: Path) -> None:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
 
     def path(self, key: str) -> Path:
         p = (self.root / key).resolve()
@@ -39,15 +42,17 @@ class LocalStorage:
     def put_json(self, key: str, obj: dict) -> None:
         p = self.path(key)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(p.suffix + ".tmp")
+        # A unique temp file per write: two writers (heartbeat and final status) must never share one.
+        tmp = p.with_name(f"{p.name}.{uuid.uuid4().hex}.tmp")
         tmp.write_text(json.dumps(obj), encoding="utf-8")
-        for attempt in range(50):  # on Windows a reader holding the file open blocks the replace briefly
-            try:
-                os.replace(tmp, p)
-                return
-            except PermissionError:
-                time.sleep(0.02)
-        os.replace(tmp, p)
+        with self._lock:
+            for attempt in range(100):  # on Windows a reader holding the file open blocks the replace briefly
+                try:
+                    os.replace(tmp, p)
+                    return
+                except PermissionError:
+                    time.sleep(0.02)
+            os.replace(tmp, p)
 
     def get_json(self, key: str) -> dict | None:
         p = self.path(key)
