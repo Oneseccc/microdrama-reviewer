@@ -37,6 +37,76 @@ code) proposes an issue and a different model confirms it on the evidence.
 
 Timecodes are computed from the shot, line or frame the evidence came from. They are never taken from model text.
 
+## Models: who does what
+
+Every model has one job. A model that proposes an issue never confirms it.
+
+| Stage | Model | Reasoning | What it gets | What it focuses on |
+|---|---|---|---|---|
+| Episode map | Gemini 4 Carbon | medium | the whole video | who the characters are, where scenes start and end |
+| Fact sheets | Gemini 4 Hydrogen | low | each shot at 4 fps | a plain description per shot: who, hair, clothes, props, on-screen text |
+| Scene critic (2 passes) | Gemini 4 Carbon | medium | each scene's video, its lines and fact sheets | story logic, clarity, framing, line versus picture, voice, acting, transitions |
+| First-time viewer | Gemini 4 Hydrogen | low | the episode so far, 1 fps | what a new viewer cannot follow: who is this, where are we, what was mentioned but never shown |
+| Character and set comparison | Gemini 4 Hydrogen | medium | one frame per appearance plus the fact-sheet log | hair, glasses, clothes, lighting, location or props that change between shots |
+| Visual defects | Gemini 4 Hydrogen | low | each shot at 4 fps | distorted hands and faces, glitches, morphing objects, garbled text |
+| Lip-sync | Gemini 4 Hydrogen | low | each spoken line's clip | mouth movement that does not fit the words |
+| Frame verifier | Claude Opus 5.5 | medium | the claim and its frames | is the visual claim really visible? confirm, reject or cannot tell |
+| Clip verifier | Gemini 4 Neon | medium | the claim and its clip with sound | is the audio or delivery claim really audible? |
+| Editor filter (3 votes) | Claude Haiku 5.5 | low | the note as text | would a short-form editor write this note? |
+| Wording | Claude Haiku 5.5 | low | the note as text | one plain sentence of at most 25 words |
+| Speech, loudness, cuts | faster-whisper, ffmpeg, code | – | audio and video | transcript, volume jumps, silences, speech rate, shot boundaries |
+
+Why these choices:
+
+- **Carbon for the two judgement stages.** The episode map and the scene critic need the strongest video model;
+  swapping in Hydrogen lost notes (see the experiments below).
+- **Hydrogen for the high-volume stages.** Fact sheets and defect checks run once per shot, so cost matters most
+  there and the task is description, not judgement.
+- **Claude as frame verifier.** A different model family from the proposer, so it does not share the proposer's
+  blind spots.
+- **Low reasoning for seeing, medium for comparing and judging.** High reasoning was tested and rejected.
+
+## Experiments
+
+Two reference episodes, one run per row. "Found" is how many of the strategists' notes the system matched: strict
+(same problem) to lenient (same moment and same concern). A single run is an indication, not a stable rate.
+
+**Episode A (87 s, 38 reference notes)**
+
+| Set-up | Found (strict–lenient) | Issues written | Cost | Time |
+|---|---|---|---|---|
+| Single prompt to a vision model (baseline) | 0–0 | – | $0.06 | – |
+| Models above, Gemini called directly, first ranking | 12–15 | – | $5.47 | 701 s |
+| Same models, everything through OpenRouter | 10–10 | – | $6.35 | 1,258 s |
+| Hydrogen replaces Carbon for episode map and scene critic | 7–9 | – | $3.89 | 504 s |
+| Models above, ranking that puts judgement notes before rule notes | 9–14 | 32 | as row 2 | as row 2 |
+| Scene critic and comparison on high reasoning, Claude Fable 5.2 as frame verifier | 9–14 | 33 | $15.77 | 1,542 s |
+| Scene critic back on medium, comparison on high, Fable 5.2 as frame verifier | 9–15 | 36 | about $6.90 (estimated) | not measured |
+| **Current: models above, plus a limit per kind of note** | **9–14** | **32** | **$5.47** | **about 700 s** |
+
+**Episode B (166 s, 14 reference notes)**
+
+| Set-up | Found (strict–lenient) | Issues written | Cost | Time |
+|---|---|---|---|---|
+| Single prompt to a vision model (baseline) | 0–2 | – | $0.09 | – |
+| Models above, Gemini called directly, first ranking | 0–1 | 53 | $7.75 | 952 s |
+| Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | $4.00 | 682 s |
+| Models above, ranking that puts judgement notes before rule notes | 1–4 | 52 | as row 2 | as row 2 |
+| **Current: models above, plus a limit per kind of note** | **1–4** | **45** | **$7.75** | **about 950 s** |
+
+What the experiments showed:
+
+- **Calling Gemini directly beats a gateway.** Through OpenRouter there is no control over video frame rate or
+  resolution, so the same models found fewer notes, cost more and took almost twice as long.
+- **The scene critic needs the stronger model.** Hydrogen in place of Carbon saved about 30–50% of the cost and lost
+  4–5 notes per episode.
+- **High reasoning on the scene critic failed.** The model used its whole output allowance thinking; 16 of 22 calls
+  returned nothing and the stage cost $12.82 instead of $1.76.
+- **A stronger frame verifier and high reasoning on the comparison changed little.** One more lenient match on
+  episode A, four more issues written, and a higher cost; not enough to keep.
+- **Ranking matters as much as models.** Putting judgement notes ahead of rule notes raised episode B from 0–1 to
+  1–4 found, but lowered the strict count on episode A from 12 to 9. Two episodes are too few to settle this.
+
 ## Layout
 
 ```
