@@ -1,0 +1,32 @@
+[project]
+name = "microdrama-reviewer"
+version = "0.1.0"
+description = "AI reviewer for microdrama episodes"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.44.20",
+    "fastapi>=0.165.2",
+    "faster-whisper>=1.2.1",
+    "google-genai>=3.8.0",
+    "httpx>=0.29.0",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.34",
+    "scipy>=1.18.1",
+    "uvicorn[standard]>=0.56.0",
+]
+
+
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
