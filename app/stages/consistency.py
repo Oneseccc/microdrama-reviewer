@@ -45,8 +45,13 @@ Compare ONLY this character across the stills and list every place where their l
 in a way that would be a continuity error: hair colour, length or style; glasses; each garment (type, colour,
 sleeves); accessories; apparent age or a clearly different face; physical state (wet/dry, injuries); what they hold.
 
+The whole episode plays out over one continuous stretch of story time, so the character should look the same in
+every still: same hair colour and style, same glasses, same clothes. AI-generated shots often get this wrong.
+Go through the stills one by one and compare hair colour, glasses and each garment against the first still.
+
 Rules:
 - Report a change only when BOTH stills show that attribute clearly.
+- A different outfit, hair colour or glasses in a later shot IS an error, even several shots apart.
 - Ignore changes caused by lighting, camera angle, pose or motion blur.
 - If the person in a still is clearly a different character, do not report it.
 - shot_a is the earlier shot, shot_b the later one. Use the nearest pair of shots where the change is visible.
@@ -68,7 +73,7 @@ Rules:
 Return an empty list if there are no jumps."""
 
 
-def appearances(ctx, label: str, max_shots: int = 12) -> list[int]:
+def appearances(ctx, label: str, max_shots: int = 16) -> list[int]:
     skip = flashback_shots(ctx)
     found = []
     for i in sorted(ctx.factsheets):

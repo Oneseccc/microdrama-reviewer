@@ -32,7 +32,8 @@ Decide from what the images actually show:
 - rejected: the images show nothing wrong, or the claim is explained by something ordinary: motion blur,
   occlusion, a different camera angle, lighting, deliberate style, a different character, a different scene or
   time, or a screen shown inside the story.
-- intentional: the change is real but clearly deliberate (a costume change between scenes, a supernatural effect).
+- intentional: the change is real but clearly deliberate (a supernatural effect, a flashback, a stated time jump).
+{context}
 - cannot_tell: the images do not show the thing clearly enough to decide.
 Be strict: confirm only what you can point to. best_image: the number of the image where the problem is clearest
 (for a change between two images, the later one), or null. reason: one sentence."""
@@ -126,8 +127,14 @@ async def verify_stage(ctx, llm) -> None:
                 return Verdict(candidate_id=c.id, verdict=out.verdict, reason=out.reason)
             images = evidence[c.id]
             labels = "; ".join(f"{i} = {label}" for i, (label, _, _) in enumerate(images))
+            context = ""
+            if c.lane == "consistency":
+                context = ("Context: both images are from the same episode, which plays out over one continuous "
+                           "stretch of story time. A character whose hair, glasses or clothes differ between the two "
+                           "images is a continuity error to confirm, even if the shots are far apart or in different "
+                           "rooms; it is not a deliberate costume change.")
             out = await llm.ask(model=m.verify_model, schema=VerifyOut, stage="verify_frames", effort="medium",
-                                prompt=FRAMES_PROMPT.format(claim=c.claim, labels=labels),
+                                prompt=FRAMES_PROMPT.format(claim=c.claim, labels=labels, context=context),
                                 images=[(f"image {i}: {label}", p) for i, (label, p, _) in enumerate(images)])
             frame_time = None
             if out.best_image is not None and 0 <= out.best_image < len(images):

@@ -25,8 +25,9 @@ class CriticOut(BaseModel):
 
 KIND_TO_CATEGORY = {"clarity": "Story", "line_vs_picture": "Story", "logic": "Story", "emotion": "Performance",
                     "voice": "Audio", "transition": "Continuity", "framing": "Editing"}
-VERIFY_ON = {"voice": "clip", "emotion": "clip", "transition": "clip", "framing": "frames",
-             "line_vs_picture": "frames", "clarity": "none", "logic": "none"}
+# Editorial judgements about shot choice cannot be confirmed from a still; the reviewer filter screens them instead.
+VERIFY_ON = {"voice": "clip", "emotion": "clip", "transition": "clip", "framing": "none",
+             "line_vs_picture": "none", "clarity": "none", "logic": "none"}
 
 PROMPT = """You are a content strategist reviewing one scene of a short vertical drama before release. Watch the
 scene with sound, as a first-time viewer on a phone, and write the notes you would give the editor.

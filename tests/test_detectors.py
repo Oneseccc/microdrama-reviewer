@@ -31,7 +31,7 @@ async def test_critic_drops_out_of_scene_and_bad_line(two_scenes):
                             CriticNote(shot=0, line=42, kind="voice", claim="c")])
     await scene_critic_stage(two_scenes, FakeLLM({"scene_critic": [out0, CriticOut(notes=[])]}))
     assert [(c.shot, c.category, c.verify_on, c.source) for c in two_scenes.candidates] == [
-        (1, "Editing", "frames", "critic:framing")]
+        (1, "Editing", "none", "critic:framing")]
 
 
 async def test_critic_runs_twice_in_best_mode(two_scenes):

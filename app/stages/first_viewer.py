@@ -40,7 +40,11 @@ Answer ONLY about the last part, shots S{first} to S{last}:
   shown by that point, with the thing named.
 - viewer_questions: at most 3 moments where a viewer would stop and ask "what is this?" or "why did that
   happen?", with the S-number and the question.
-List only real confusion. If everything is clear, return empty lists."""
+Be honest about confusion: a first-time viewer has no script and no backstory. If a shot shows hands, an object,
+a screen or a back and you cannot say whose it is or why we are looking at it, list it. If the picture switches
+between a normal camera and footage from a camera inside the story without making that clear, list it under
+unknown_where. If a line says "the box", "this room", "the letter" and you could not point to it on screen, list
+it. Do not list things that are perfectly clear."""
 
 
 def prefix_ref(ctx, scene: int) -> VideoRef:
