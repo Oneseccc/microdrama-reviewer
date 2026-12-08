@@ -29,6 +29,11 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if os.environ.get("R2_BUCKET"):  # in the container: fetch the speech model while the first upload arrives
+            import threading
+
+            from app.speech import load_model
+            threading.Thread(target=load_model, daemon=True).start()
         yield
 
     app = FastAPI(lifespan=lifespan)

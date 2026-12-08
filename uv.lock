@@ -805,7 +805,6 @@ dependencies = [
     { name = "pydantic" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
-    { name = "scipy" },
     { name = "uvicorn", extra = ["standard"] },
 ]
 
@@ -813,6 +812,7 @@ dependencies = [
 dev = [
     { name = "pytest" },
     { name = "pytest-asyncio" },
+    { name = "scipy" },
 ]
 
 [package.metadata]
@@ -827,7 +827,6 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "python-multipart", specifier = ">=0.0.34" },
-    { name = "scipy", specifier = ">=1.18.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.56.0" },
 ]
 
@@ -835,6 +834,7 @@ requires-dist = [
 dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-asyncio", specifier = ">=1.5.0" },
+    { name = "scipy", specifier = ">=1.18.1" },
 ]
 
 [[package]]

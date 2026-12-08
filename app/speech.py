@@ -1,17 +1,25 @@
 """Word-timed transcript (faster-whisper, local) grouped into spoken lines."""
 import asyncio
+import threading
 from pathlib import Path
 
 from app.schemas import Line, Shot, Word
 
 _model = None
+_lock = threading.Lock()
+
+
+def load_model():
+    global _model
+    with _lock:
+        if _model is None:
+            from faster_whisper import WhisperModel
+            _model = WhisperModel("small", device="cpu", compute_type="int8")
+    return _model
 
 
 def transcribe(wav: Path) -> list[Word]:
-    global _model
-    if _model is None:
-        from faster_whisper import WhisperModel
-        _model = WhisperModel("small", device="cpu", compute_type="int8")
+    load_model()
     # Decode with ffmpeg ourselves: faster-whisper's own decoder breaks on newer PyAV releases.
     import subprocess
 
