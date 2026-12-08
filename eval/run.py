@@ -85,10 +85,13 @@ async def run_cut(cut, args, settings: Settings) -> dict:
     pairs = candidate_pairs(issues, cut.notes, shots)
     assigned = assign(await judge_pairs(pairs, issues, cut.notes, judge_llm))
     s = score(issues, cut.notes, assigned)
+    lenient_assigned = assign(await judge_pairs(pairs, issues, cut.notes, judge_llm, lenient=True))
+    lenient = score(issues, cut.notes, lenient_assigned)
     matched_issues = {i for i, _ in assigned}
     matched_notes = {j for _, j in assigned}
     result = dict(
-        cut=cut.name, arm=args.arm, score=s.model_dump(), weighted=weighted(s), review_cost=review_cost,
+        cut=cut.name, arm=args.arm, score=s.model_dump(), score_lenient=lenient.model_dump(),
+        lenient_pairs=[[i, j] for i, j in lenient_assigned], weighted=weighted(s), review_cost=review_cost,
         judge_cost=ledger.total_usd() - review_cost, cost_by_stage=ledger.by_stage(),
         cost_by_backend=ledger.by_backend(), seconds=seconds, warnings=warnings, funnel=funnel,
         tokens_by_stage={st: [sum(e["input_tokens"] for e in ledger.entries if e["stage"] == st),
@@ -137,7 +140,8 @@ async def main() -> None:
         print(f"   recall {s['recall']:.2f} ({s['matched']}/{s['n_human']})  precision {s['precision']:.2f} "
               f"({s['matched']}/{s['n_issues']})  tc-error {s['median_tc_error']}  "
               f"cost ${r['review_cost']:.2f} (+${r['judge_cost']:.2f} judge)  {r['seconds']:.0f}s  "
-              f"warnings {len(r['warnings'])}")
+              f"warnings {len(r['warnings'])}  | lenient recall {r['score_lenient']['recall']:.2f} "
+              f"precision {r['score_lenient']['precision']:.2f}")
     if rows:
         n = len(rows)
         print(f"MEAN recall {sum(r['score']['recall'] for r in rows) / n:.3f}  "

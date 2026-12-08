@@ -68,14 +68,26 @@ both notes point at the same underlying problem (the same shot, line, character 
 kind of fault). Different problems at the same moment are false. #{n}"""
 
 
-async def judge_pairs(pairs, issues, notes, llm: LLM) -> dict[tuple[int, int], bool]:
+JUDGE_LENIENT = """You are matching two review notes about the same video.
+
+Note A (written by a tool, at {ta:.1f}s): {a}
+Note B (written by a human reviewer, at {tb:.1f}s): {b}
+
+The human writes short, informal notes. Answer true when A and B are about the same moment AND the same element
+(the same shot, character, object, line of dialogue or sound), so that an editor acting on A would look at and fix
+what B complains about, even if the two describe it differently. Answer false when they are about different
+elements, or when A is unrelated to what bothers the human. #{n}"""
+
+
+async def judge_pairs(pairs, issues, notes, llm: LLM, lenient: bool = False) -> dict[tuple[int, int], bool]:
+    template = JUDGE_LENIENT if lenient else JUDGE
     async def one(pair):
         i, j = pair
         votes = 0
         for n in (1, 2, 3):
             try:
                 r = await llm.ask(model=HAIKU, stage="judge", schema=Same, effort="low",
-                                  prompt=JUDGE.format(ta=issues[i].timecode, a=issues[i].description,
+                                  prompt=template.format(ta=issues[i].timecode, a=issues[i].description,
                                                       tb=notes[j].time, b=notes[j].text, n=n))
                 votes += int(r.same_issue)
             except LLMError:
