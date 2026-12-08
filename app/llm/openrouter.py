@@ -67,7 +67,7 @@ def build_body(*, model, prompt, schema, images, video_path: Path | None, audio,
         parts.append({"type": "input_audio", "input_audio": {"data": _b64(Path(audio).read_bytes()), "format": "wav"}})
     return {
         "model": model,
-        "max_tokens": 16000,
+        "max_tokens": 8000,
         "messages": [{"role": "user", "content": parts}],
         "response_format": {"type": "json_schema", "json_schema": {
             "name": schema.__name__, "strict": True, "schema": strict_schema(schema)}},
@@ -81,7 +81,7 @@ class OpenRouterLLM(LLM):
     backend = "openrouter"
 
     def __init__(self, ledger: CostLedger, cache: DiskCache, api_key: str, work_dir: Path,
-                 concurrency: int = 8, transport: httpx.AsyncBaseTransport | None = None) -> None:
+                 concurrency: int = 4, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.ledger, self.cache, self.api_key = ledger, cache, api_key
         self.work_dir = Path(work_dir)
         self._sem = asyncio.Semaphore(concurrency)
