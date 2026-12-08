@@ -34,7 +34,10 @@ Share of the system's issues that matched a reference note: 28–44% on A, 2–9
 (for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
 this understates precision by an amount I could not measure.
 
-Cost and speed: $5.47 and about 12 minutes for the 87-second episode; $7.36 and 13 minutes for the 156-second one. Roughly 80% of the cost is Gemini video input.
+Cost and speed, as billed: about $8.90 and 12 minutes for the 87-second episode; about $12.30 and 13 minutes for the
+156-second one. Close to 90% of that is Gemini video input. The Google project was charged about 1.8 times the
+standard price, which matches Google's Priority tier; at the standard tier the same runs cost $5.47 and $7.36, and
+the code does not yet request a tier.
 
 ## What worked and what did not
 
@@ -54,5 +57,6 @@ Cost and speed: $5.47 and about 12 minutes for the 87-second episode; $7.36 and 
 
 1. Test on more episodes; three is too few to tune on.
 2. Improve voice and delivery review, which is where most missed notes on B are.
-3. Cut cost and time: fewer fact-sheet calls, batch pricing, and a cheaper mode already present in the code.
+3. Cut cost and time: request the standard or Flex pricing tier explicitly (1.8 to 3.6 times cheaper for the Gemini
+   share), fewer fact-sheet calls, and a cheaper mode already present in the code.
 4. Ask how a real issue that the strategist did not note is scored, and set the note limits accordingly.

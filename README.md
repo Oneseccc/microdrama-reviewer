@@ -74,43 +74,50 @@ Why these choices:
 Three reference episodes, one run per row. "Found" is how many of the strategists' notes the system matched: strict
 (same problem) to lenient (same moment and same concern). A single run is an indication, not a stable rate.
 
+**Cost note.** Costs are what was billed, not list price. The Google project used for these runs was charged about
+1.8 times the standard Gemini price, which matches Google's "Priority" tier (for example $7.20 / $36 per million
+tokens for Carbon against $4 / $20 standard). Episode C was checked against the bill; the Google share of the other
+rows is scaled by the same factor. At the standard tier the current set-up would cost about $5.50 (A), $7.75 (B) and
+$7.40 (C); at the Flex tier, about half of that again for the Gemini share. The code does not yet request a tier.
+
 **Episode A (87 s, 38 reference notes)**
 
 | Set-up | Found (strict–lenient) | Issues written | Cost | Time |
 |---|---|---|---|---|
 | Single prompt to a vision model (baseline) | 0–0 | – | $0.06 | – |
-| Models above, Gemini called directly, first ranking | 12–15 | – | $5.47 | 701 s |
+| Models above, Gemini called directly, first ranking | 12–15 | – | about $8.90 | 701 s |
 | Same models, everything through OpenRouter | 10–10 | – | $6.35 | 1,258 s |
-| Hydrogen replaces Carbon for episode map and scene critic | 7–9 | – | $3.89 | 504 s |
+| Hydrogen replaces Carbon for episode map and scene critic | 7–9 | – | about $6.10 | 504 s |
 | Models above, ranking that puts judgement notes before rule notes | 9–14 | 32 | as row 2 | as row 2 |
-| Scene critic and comparison on high reasoning, Claude Fable 5.2 as frame verifier | 9–14 | 33 | $15.77 | 1,542 s |
-| Scene critic back on medium, comparison on high, Fable 5.2 as frame verifier | 9–15 | 36 | about $6.90 (estimated) | not measured |
-| **Current: models above, plus a limit per kind of note** | **9–14** | **32** | **$5.47** | **about 700 s** |
+| Scene critic and comparison on high reasoning, Claude Fable 5.2 as frame verifier | 9–14 | 33 | about $26.80 | 1,542 s |
+| Scene critic back on medium, comparison on high, Fable 5.2 as frame verifier | 9–15 | 36 | about $10.70 (estimated) | not measured |
+| **Current: models above, plus a limit per kind of note** | **9–14** | **32** | **about $8.90** | **about 700 s** |
 
 **Episode B (166 s, 14 reference notes)**
 
 | Set-up | Found (strict–lenient) | Issues written | Cost | Time |
 |---|---|---|---|---|
 | Single prompt to a vision model (baseline) | 0–2 | – | $0.09 | – |
-| Models above, Gemini called directly, first ranking | 0–1 | 53 | $7.75 | 952 s |
-| Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | $4.00 | 682 s |
+| Models above, Gemini called directly, first ranking | 0–1 | 53 | about $13.10 | 952 s |
+| Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | about $6.30 | 682 s |
 | Models above, ranking that puts judgement notes before rule notes | 1–4 | 52 | as row 2 | as row 2 |
-| **Current: models above, plus a limit per kind of note** | **1–4** | **45** | **$7.75** | **about 950 s** |
+| **Current: models above, plus a limit per kind of note** | **1–4** | **45** | **about $13.10** | **about 950 s** |
 
 **Episode C (156 s, 16 reference notes, a series the system had not seen before)**
 
 | Set-up | Found (strict–lenient) | Issues written | Cost | Time |
 |---|---|---|---|---|
-| **Current: models above, plus a limit per kind of note** | **2–5** | **44** | **$7.36** | **789 s** |
+| **Current: models above, plus a limit per kind of note** | **2–5** | **44** | **about $12.30** | **789 s** |
 
 What the experiments showed:
 
-- **Calling Gemini directly beats a gateway.** Through OpenRouter there is no control over video frame rate or
-  resolution, so the same models found fewer notes, cost more and took almost twice as long.
+- **Calling Gemini directly finds more.** Through OpenRouter there is no control over video frame rate or
+  resolution, so the same models found fewer notes and took almost twice as long. It was cheaper as billed ($6.35
+  against about $8.90), but only because of the Google tier described in the cost note.
 - **The scene critic needs the stronger model.** Hydrogen in place of Carbon saved about 30–50% of the cost and lost
   4–5 notes per episode.
 - **High reasoning on the scene critic failed.** The model used its whole output allowance thinking; 16 of 22 calls
-  returned nothing and the stage cost $12.82 instead of $1.76.
+  returned nothing and the stage cost about $23 instead of about $3.
 - **A stronger frame verifier and high reasoning on the comparison changed little.** One more lenient match on
   episode A, four more issues written, and a higher cost; not enough to keep.
 - **Ranking matters as much as models.** Putting judgement notes ahead of rule notes raised episode B from 0–1 to
@@ -143,8 +150,8 @@ Open http://localhost:8000. With `R2_BUCKET` empty, uploads and results are kept
 | `BACKEND` | `google` (recommended), `openrouter` | where Gemini calls go; Claude always goes through OpenRouter |
 | `DEFECT_STRATEGY`, `LIPSYNC_STRATEGY` | `native`, `frames` | `native` sends video at 4 fps and needs `BACKEND=google` |
 
-A review of an 87-second episode cost $5.47 and took about 12 minutes in testing; a 156-second one cost $7.36 and
-took about 13 minutes.
+A review of an 87-second episode cost about $8.90 and took about 12 minutes in testing; a 156-second one cost about
+$12.30 and took about 13 minutes (see the cost note under Experiments).
 
 ## Tests
 
