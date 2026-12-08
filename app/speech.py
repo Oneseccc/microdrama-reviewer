@@ -12,7 +12,14 @@ def transcribe(wav: Path) -> list[Word]:
     if _model is None:
         from faster_whisper import WhisperModel
         _model = WhisperModel("small", device="cpu", compute_type="int8")
-    segments, _ = _model.transcribe(str(wav), word_timestamps=True, vad_filter=True)
+    # Decode with ffmpeg ourselves: faster-whisper's own decoder breaks on newer PyAV releases.
+    import subprocess
+
+    import numpy as np
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(wav), "-f", "s16le", "-ac", "1", "-ar", "16000", "-"],
+                         check=True, capture_output=True).stdout
+    audio = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
+    segments, _ = _model.transcribe(audio, word_timestamps=True, vad_filter=True)
     words: list[Word] = []
     for seg in segments:
         for w in seg.words or []:

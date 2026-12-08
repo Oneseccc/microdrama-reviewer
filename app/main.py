@@ -1,0 +1,116 @@
+"""HTTP surface. In the container: /health and /jobs. Locally it also serves the same API the Worker exposes."""
+import os
+import re
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel
+
+from app.jobs import JobRunner
+from app.storage import LocalStorage, make_storage
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+ID = re.compile(r"^[0-9a-f-]{8,64}$")
+
+
+class JobRequest(BaseModel):
+    id: str
+    mode: str = "best"
+
+
+def create_app() -> FastAPI:
+    load_dotenv()
+    storage = make_storage()
+    runner = JobRunner(storage, Path(os.environ.get("WORK_DIR", "work")))
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        yield
+
+    app = FastAPI(lifespan=lifespan)
+
+    def check(id: str) -> str:
+        if not ID.match(id):
+            raise HTTPException(400, "bad id")
+        return id
+
+    @app.get("/health")
+    async def health():
+        return {"ok": True, "busy": runner.busy, "queued": runner.queued}
+
+    @app.post("/jobs", status_code=202)
+    async def jobs(req: JobRequest):
+        runner.submit(check(req.id), req.mode)
+        return {"id": req.id}
+
+    if isinstance(storage, LocalStorage):
+        @app.post("/api/uploads")
+        async def new_upload():
+            id = str(uuid.uuid4())
+            return {"id": id, "uploadUrl": f"/api/uploads/{id}/blob"}
+
+        @app.put("/api/uploads/{id}/blob")
+        async def upload_blob(id: str, request: Request):
+            dst = storage.path(f"uploads/{check(id)}/source")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            with open(dst, "wb") as f:
+                async for chunk in request.stream():
+                    f.write(chunk)
+            return {"ok": True}
+
+        @app.post("/api/reviews")
+        async def start(req: JobRequest):
+            runner.submit(check(req.id), req.mode)
+            return {"id": req.id}
+
+        @app.get("/api/reviews/{id}")
+        async def status(id: str):
+            job = storage.get_json(f"jobs/{check(id)}/job.json")
+            if job is None:
+                raise HTTPException(404, "not found")
+            return JSONResponse(job)
+
+        @app.get("/api/reviews/{id}/video")
+        async def video(id: str, request: Request):
+            p = storage.path(f"jobs/{check(id)}/proxy.mp4")
+            if not p.exists():
+                raise HTTPException(404, "not found")
+            size = p.stat().st_size
+            rng = request.headers.get("range")
+            m = re.match(r"bytes=(\d*)-(\d*)$", rng or "")
+            if not m or (not m.group(1) and not m.group(2)):
+                return FileResponse(p, media_type="video/mp4", headers={"Accept-Ranges": "bytes"})
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
+            else:
+                start, end = max(0, size - int(m.group(2))), size - 1
+            if start >= size:
+                raise HTTPException(416, "range not satisfiable")
+            with open(p, "rb") as f:
+                f.seek(start)
+                data = f.read(end - start + 1)
+            return Response(data, status_code=206, media_type="video/mp4", headers={
+                "Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes"})
+
+        @app.get("/api/reviews/{id}/evidence/{name}")
+        async def evidence(id: str, name: str):
+            if not re.match(r"^[\w.-]+\.jpg$", name):
+                raise HTTPException(400, "bad name")
+            p = storage.path(f"jobs/{check(id)}/evidence/{name}")
+            if not p.exists():
+                raise HTTPException(404, "not found")
+            return FileResponse(p, media_type="image/jpeg")
+
+        @app.get("/")
+        async def index():
+            return FileResponse(WEB / "index.html", media_type="text/html")
+
+    return app
+
+
+app = create_app()

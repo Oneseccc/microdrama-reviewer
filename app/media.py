@@ -29,7 +29,21 @@ def _run(args: list[str]) -> subprocess.CompletedProcess:
         raise MediaError(exc.stderr.decode(errors="replace")[-400:]) from exc
 
 
+_PROBE_CACHE: dict[tuple, "MediaInfo"] = {}
+
+
 def probe(path: Path) -> MediaInfo:
+    try:
+        st = Path(path).stat()
+        key = (str(path), st.st_size, st.st_mtime_ns)
+    except OSError as exc:
+        raise MediaError("file not found") from exc
+    if key not in _PROBE_CACHE:
+        _PROBE_CACHE[key] = _probe(path)
+    return _PROBE_CACHE[key]
+
+
+def _probe(path: Path) -> MediaInfo:
     try:
         out = subprocess.run(
             ["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", "-show_format", str(path)],
@@ -105,12 +119,15 @@ def frames_between(video: Path, start: float, end: float, fps: float, dst_dir: P
         t += step
     if not times:
         times = [start]
-    out: list[tuple[float, Path]] = []
-    for t in times:
-        p = dst_dir / f"f_{int(round(t * 1000)):08d}{'_' + str(width) if width else ''}.jpg"
-        if not p.exists():
+    out = [(t, dst_dir / f"f_{int(round(t * 1000)):08d}{'_' + str(width) if width else ''}.jpg") for t in times]
+    todo = [(t, p) for t, p in out if not p.exists()]
+    if len(todo) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(lambda tp: frame_at(video, tp[0], tp[1], width), todo))
+    else:
+        for t, p in todo:
             frame_at(video, t, p, width)
-        out.append((t, p))
     return out
 
 
