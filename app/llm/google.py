@@ -1,0 +1,145 @@
+"""Google Gemini API client: one upload per review, server-side clip offsets, explicit frame rate, high resolution."""
+import asyncio
+import random
+import subprocess
+import time
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from app.config import PRICES
+from app.context import CostLedger
+from app.llm.base import LLM, LLMError, VideoRef
+from app.llm.cache import DiskCache, cache_key, file_digest
+from app.llm.openrouter import image_bytes
+
+MAX_UPLOAD_BYTES = 90 * 1024 * 1024
+
+
+def google_model_id(model: str) -> str:
+    if not model.startswith("google/"):
+        raise LLMError(f"{model} is not a Google model")
+    return model.split("/", 1)[1]
+
+
+def google_cost(model: str, input_tokens: int, output_tokens: int) -> float:
+    price_in, price_out = PRICES[google_model_id(model)]
+    return input_tokens / 1e6 * price_in + output_tokens / 1e6 * price_out
+
+
+class GoogleLLM(LLM):
+    backend = "google"
+
+    def __init__(self, ledger: CostLedger, cache: DiskCache, api_key: str, concurrency: int = 6) -> None:
+        from google import genai
+
+        self.ledger, self.cache = ledger, cache
+        self._client = genai.Client(api_key=api_key)
+        self._sem = asyncio.Semaphore(concurrency)
+        self._uploads: dict[Path, object] = {}
+        self._upload_lock = asyncio.Lock()
+        self._digests: dict[Path, str] = {}
+
+    def _digest(self, path: Path) -> str:
+        if path not in self._digests:
+            self._digests[path] = file_digest(path)
+        return self._digests[path]
+
+    async def _upload(self, path: Path):
+        async with self._upload_lock:
+            if path in self._uploads:
+                return self._uploads[path]
+            src = path
+            if path.stat().st_size > MAX_UPLOAD_BYTES:  # stay under Cloudflare's outbound body limit
+                src = path.with_name(path.stem + "_upload.mp4")
+                if not src.exists():
+                    await asyncio.to_thread(subprocess.run, [
+                        "ffmpeg", "-v", "error", "-y", "-i", str(path), "-c:v", "libx264", "-preset", "veryfast",
+                        "-crf", "27", "-c:a", "copy", str(src)], check=True, capture_output=True)
+            f = await self._client.aio.files.upload(file=str(src), config={"mime_type": "video/mp4"})
+            for _ in range(180):
+                state = getattr(f.state, "name", str(f.state))
+                if state == "ACTIVE":
+                    break
+                if state == "FAILED":
+                    raise LLMError("Google could not process the uploaded video", retryable=True)
+                await asyncio.sleep(1.0)
+                f = await self._client.aio.files.get(name=f.name)
+            else:
+                raise LLMError("Google upload did not become active", retryable=True)
+            self._uploads[path] = f
+            return f
+
+    async def ask(self, *, model, prompt, schema, stage, images=(), video: VideoRef | None = None,
+                  audio=None, effort="low"):
+        from google.genai import errors, types
+
+        key_parts: list[str | bytes] = [self.backend, model, prompt, schema.__name__, effort]
+        key_parts += [image_bytes(p) for _, p in images]
+        key_parts += [label for label, _ in images]
+        if video is not None:
+            key_parts += [self._digest(video.path), f"{video.start}", f"{video.end}", f"{video.fps}"]
+        if audio is not None:
+            key_parts.append(self._digest(Path(audio)))
+        key = cache_key(*key_parts)
+        hit = self.cache.get(key)
+        if hit is not None:
+            return schema.model_validate_json(hit)
+
+        parts = []
+        if video is not None:
+            f = await self._upload(video.path)
+            meta = types.VideoMetadata(fps=video.fps)
+            if video.start is not None:
+                meta.start_offset = f"{video.start:.3f}s"
+            if video.end is not None:
+                meta.end_offset = f"{video.end:.3f}s"
+            parts.append(types.Part(file_data=types.FileData(file_uri=f.uri, mime_type="video/mp4"),
+                                    video_metadata=meta))
+        for label, path in images:
+            parts.append(types.Part(text=label))
+            parts.append(types.Part.from_bytes(data=image_bytes(path), mime_type="image/jpeg"))
+        if audio is not None:
+            parts.append(types.Part.from_bytes(data=Path(audio).read_bytes(), mime_type="audio/wav"))
+        parts.append(types.Part(text=prompt))
+        config = types.GenerateContentConfig(
+            response_mime_type="application/json",
+            response_schema=schema,
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
+            thinking_config=types.ThinkingConfig(thinking_level=effort.upper()),
+            max_output_tokens=16000,
+        )
+        model_id = google_model_id(model)
+        async with self._sem:
+            last = "request failed"
+            for attempt in range(3):
+                started = time.monotonic()
+                try:
+                    resp = await self._client.aio.models.generate_content(
+                        model=model_id, contents=[types.Content(role="user", parts=parts)], config=config)
+                except errors.APIError as exc:
+                    code = getattr(exc, "code", 0) or 0
+                    last = f"Google {code}: {str(getattr(exc, 'message', exc))[:200]}"
+                    if code not in (408, 429) and code < 500:
+                        raise LLMError(last, retryable=False) from exc
+                except Exception as exc:  # network errors
+                    last = f"connection error: {exc.__class__.__name__}"
+                else:
+                    usage = resp.usage_metadata
+                    tokens_in = int(getattr(usage, "prompt_token_count", 0) or 0)
+                    tokens_out = int(getattr(usage, "candidates_token_count", 0) or 0) + int(
+                        getattr(usage, "thoughts_token_count", 0) or 0)
+                    self.ledger.add(stage, model, self.backend, google_cost(model, tokens_in, tokens_out),
+                                    tokens_in, tokens_out, time.monotonic() - started)
+                    try:
+                        result = schema.model_validate_json(resp.text or "")
+                    except (ValidationError, ValueError) as exc:
+                        last = f"model output did not match the schema: {str(exc)[:160]}"
+                        if attempt >= 1:
+                            raise LLMError(last, retryable=False) from exc
+                        continue
+                    self.cache.put(key, result.model_dump_json())
+                    return result
+                if attempt < 2:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+            raise LLMError(last, retryable=True)
