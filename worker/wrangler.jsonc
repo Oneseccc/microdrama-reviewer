@@ -19,9 +19,9 @@
   "vars": {
     "R2_BUCKET_NAME": "microdrama-reviewer",
     "KEEP_WARM": "0",
-    "BACKEND": "google",
-    "DEFECT_STRATEGY": "native",
-    "LIPSYNC_STRATEGY": "native"
+    "BACKEND": "openrouter",
+    "DEFECT_STRATEGY": "frames",
+    "LIPSYNC_STRATEGY": "frames"
   },
   "triggers": { "crons": ["*/5 * * * *"] }
 }
