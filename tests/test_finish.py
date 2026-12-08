@@ -119,3 +119,18 @@ async def test_judgement_notes_outrank_rules_and_rules_are_limited(ctx3):
     emitted = ctx3.extra["emitted"]
     assert {"v1", "e1", "f1"} <= emitted
     assert len([i for i in emitted if i.startswith("r")]) == 2
+
+
+async def test_one_kind_of_note_cannot_fill_the_list_but_defects_are_never_limited(ctx3):
+    cats = ["Editing", "Story", "Continuity", "Audio", "Performance", "Character consistency", "Visual defects"]
+    for i in range(7):  # same kind of editorial note on different shots/categories so they are not merged
+        ctx3.candidates.append(cand(f"f{i}", shot=i % 3, category=cats[i], source="critic:framing", claim=f"wide {i}"))
+    for i in range(6):
+        ctx3.candidates.append(cand(f"d{i}", shot=i % 3, category=cats[i], source="defect:hand", lane="defect",
+                                    claim=f"hand {i}"))
+    for c in ctx3.candidates:
+        ctx3.verdicts[c.id] = verdict(c.id)
+    await finalize_stage(ctx3, KeepAll({}))
+    emitted = ctx3.extra["emitted"]
+    assert len([i for i in emitted if i.startswith("f")]) == 4
+    assert len([i for i in emitted if i.startswith("d")]) == 6

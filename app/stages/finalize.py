@@ -123,15 +123,25 @@ async def finalize_stage(ctx, llm) -> None:
         mechanical = c.source.startswith("rule:")
         return (1 if mechanical else 0, 0 if severity_for(c) == "critical" else 1, c.shot)
 
-    editorial, per_rule = [], {}
-    for c in sorted((c for c in survivors if c.lane == "editorial"), key=rank):
-        if c.source.startswith("rule:"):
-            per_rule[c.source] = per_rule.get(c.source, 0) + 1
-            if per_rule[c.source] > config.MAX_NOTES_PER_RULE:
-                continue
-        editorial.append(c)
+    def limited(cands: list[Candidate], limit_for) -> list[Candidate]:
+        """Keeps the best-ranked notes of each kind, so one kind of note cannot fill the list."""
+        counts: dict[str, int] = {}
+        out = []
+        for c in sorted(cands, key=rank):
+            limit = limit_for(c)
+            counts[c.source] = counts.get(c.source, 0) + 1
+            if limit is None or counts[c.source] <= limit:
+                out.append(c)
+        return out
+
+    editorial = limited(
+        [c for c in survivors if c.lane == "editorial"],
+        lambda c: config.MAX_NOTES_PER_RULE if c.source.startswith("rule:") else config.MAX_NOTES_PER_KIND)
     editorial = editorial[:editorial_cap(len(ctx.shots), config.EDITORIAL_CAP_DIVISOR)]
-    brief = sorted((c for c in survivors if c.lane != "editorial"), key=rank)
+    # Distorted faces, hands and objects and character changes are never limited: the brief asks for every one.
+    brief = limited(
+        [c for c in survivors if c.lane != "editorial"],
+        lambda c: None if c.source.startswith(("defect:", "look:")) else config.MAX_REPEATS_PER_CHECK)
     if config.BRIEF_FINDINGS_CAP is not None:
         brief = brief[:config.BRIEF_FINDINGS_CAP]
 

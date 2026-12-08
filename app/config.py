@@ -79,3 +79,5 @@ def settings_valid(s: Settings) -> bool:
 REVIEWER_FILTER = True
 EDITORIAL_CAP_DIVISOR = 2.0
 MAX_NOTES_PER_RULE = 2
+MAX_NOTES_PER_KIND = 4  # editorial notes of one kind (framing, logic, ...) per episode
+MAX_REPEATS_PER_CHECK = 3  # repeats of one measured check (garbled text, volume jump, ...) per episode

@@ -1,0 +1,57 @@
+# Episode Reviewer: approach and results
+
+Live: https://review.theboringit.com · Code and set-up: [README.md](README.md)
+
+## Approach
+
+A single prompt to a vision model misses most issues because it has to watch, remember, compare and judge in one
+pass, and it invents timecodes. I split the job into stages that each do one of those things.
+
+- **Describe before judging.** The episode is cut into shots. One model maps the whole episode (cast, scenes) and
+  another writes a fact sheet per shot. Later stages compare fact sheets and frames, not memories of a video.
+- **Several narrow proposers.** A scene critic, a first-time-viewer pass, a cross-shot comparison of each
+  character and set, a frame-level defect pass, a lip-sync pass, and plain code for audio levels and edit rules.
+  Each looks for one family of issue.
+- **The proposer never verifies itself.** Every visual claim goes to a different model (Claude Opus 5.5) with the
+  frames; every audio or delivery claim goes to another (Gemini 4 Neon) with the clip. Unconfirmed claims are dropped.
+  This is the main guard against false positives.
+- **Timecodes come from evidence.** Each issue's time is computed from the shot, dialogue line or frame it was
+  confirmed on, never from model text.
+- **A measured harness.** Issues are matched to the strategists' notes by a judge model voting three times, then
+  assigned one-to-one. I report a strict match (same problem) and a lenient one (same moment and same concern).
+
+## Results
+
+Two episodes, one run each, so these are indications and not stable rates.
+
+| Episode | Reference notes | Single prompt (baseline) | This system, strict–lenient | Issues written | Median timecode error |
+|---|---|---|---|---|---|
+| A, 87 s | 38 | 0 found | 9–14 found (24–37%) | 32 | 0.8 s |
+| B, 166 s | 14 | 0–2 found | 1–4 found (7–29%) | 45 | 1.6 s |
+
+Share of the system's issues that matched a reference note: 28–44% on A, 2–9% on B. Some unmatched issues are real
+(for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
+this understates precision by an amount I could not measure.
+
+Cost and speed: $5.47 and about 12 minutes for the 87-second episode. Roughly 80% of the cost is Gemini video input.
+
+## What worked and what did not
+
+- **Worked:** story and clarity notes ("a line mentions something never shown", "unclear who this is"), garbled
+  text, clothing changes, timecodes.
+- **Weak:** episode B's notes are mostly about voice and acting (too flat, too robotic, not loud enough). The system
+  found few of these. It also writes about three times as many notes as the strategist did on B.
+- **Unproven:** lip-sync and distorted hands are implemented, but neither test episode gave a confirmed catch.
+- **Tried and rejected:**
+  - Everything through one gateway (OpenRouter): 10 found on A against 12–15 with Gemini called directly, because the
+    gateway gives no control over video frame rate or resolution.
+  - A cheaper model for the scene critic: 4–5 fewer notes found per episode.
+  - High reasoning on the scene critic: the model spent its whole output allowance thinking, most calls returned
+    nothing, and the stage cost seven times more.
+
+## What I would do next
+
+1. Test on more episodes; two is too few to tune on.
+2. Improve voice and delivery review, which is where most missed notes on B are.
+3. Cut cost and time: fewer fact-sheet calls, batch pricing, and a cheaper mode already present in the code.
+4. Ask how a real issue that the strategist did not note is scored, and set the note limits accordingly.
