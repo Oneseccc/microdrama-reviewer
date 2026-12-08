@@ -1,0 +1,111 @@
+import { AwsClient } from "aws4fetch";
+import { jobView, parseRange } from "./lib";
+
+export { ReviewRunner } from "./runner";
+
+export interface Env {
+  BUCKET: R2Bucket;
+  RUNNER: DurableObjectNamespace;
+  ASSETS: Fetcher;
+  R2_ACCOUNT_ID: string;
+  R2_ACCESS_KEY_ID: string;
+  R2_SECRET_ACCESS_KEY: string;
+  R2_BUCKET_NAME: string;
+  OPENROUTER_API_KEY: string;
+  GEMINI_API_KEY: string;
+  BACKEND: string;
+  DEFECT_STRATEGY: string;
+  LIPSYNC_STRATEGY: string;
+  KEEP_WARM: string;
+}
+
+const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+const ID = /^[0-9a-f-]{8,64}$/;
+
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+const runner = (env: Env) => env.RUNNER.get(env.RUNNER.idFromName("main"));
+
+async function presignedUpload(env: Env, id: string): Promise<string> {
+  const client = new AwsClient({
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    service: "s3",
+    region: "auto",
+  });
+  const url = `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET_NAME}/uploads/${id}/source?X-Amz-Expires=3600`;
+  const signed = await client.sign(new Request(url, { method: "PUT" }), { aws: { signQuery: true } });
+  return signed.url;
+}
+
+async function serveObject(env: Env, key: string, contentType: string, request: Request): Promise<Response> {
+  const head = await env.BUCKET.head(key);
+  if (!head) return json({ error: "Not found." }, 404);
+  const range = parseRange(request.headers.get("range"), head.size);
+  const headers = new Headers({ "Content-Type": contentType, "Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600" });
+  if (range) {
+    const object = await env.BUCKET.get(key, { range });
+    if (!object) return json({ error: "Not found." }, 404);
+    headers.set("Content-Range", `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}`);
+    headers.set("Content-Length", String(range.length));
+    return new Response(object.body, { status: 206, headers });
+  }
+  const object = await env.BUCKET.get(key);
+  if (!object) return json({ error: "Not found." }, 404);
+  headers.set("Content-Length", String(head.size));
+  return new Response(object.body, { headers });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    try {
+      if (path === "/api/uploads" && request.method === "POST") {
+        const id = crypto.randomUUID();
+        return json({ id, uploadUrl: await presignedUpload(env, id) });
+      }
+      if (path === "/api/reviews" && request.method === "POST") {
+        const body = (await request.json()) as { id?: string; mode?: string };
+        const id = body.id ?? "";
+        if (!ID.test(id)) return json({ error: "Bad id." }, 400);
+        const head = await env.BUCKET.head(`uploads/${id}/source`);
+        if (!head) return json({ error: "Upload not found." }, 400);
+        if (head.size > MAX_UPLOAD_BYTES) return json({ error: "The file is larger than 500 MB." }, 413);
+        const existing = await env.BUCKET.get(`jobs/${id}/job.json`);
+        const existingJob = existing ? ((await existing.json()) as any) : null;
+        if (!existingJob || existingJob.status !== "done") {
+          await env.BUCKET.put(`jobs/${id}/job.json`, JSON.stringify({
+            id, status: "queued", stage: "", progress: 0, heartbeat: Date.now() / 1000, review: null, error: null,
+          }), { httpMetadata: { contentType: "application/json" } });
+          const r = await runner(env).fetch("http://runner/jobs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, mode: body.mode ?? "best" }),
+          });
+          if (!r.ok) return json({ error: "The review worker could not start. Please try again." }, 503);
+        }
+        return json({ id });
+      }
+      const m = /^\/api\/reviews\/([0-9a-f-]{8,64})(\/video|\/evidence\/([\w.-]+\.jpg))?$/.exec(path);
+      if (m && request.method === "GET") {
+        const id = m[1];
+        if (m[2] === "/video") return serveObject(env, `jobs/${id}/proxy.mp4`, "video/mp4", request);
+        if (m[3]) return serveObject(env, `jobs/${id}/evidence/${m[3]}`, "image/jpeg", request);
+        const object = await env.BUCKET.get(`jobs/${id}/job.json`);
+        if (!object) return json({ error: "Not found." }, 404);
+        return json(jobView(await object.json(), Date.now()));
+      }
+      if (path.startsWith("/api/")) return json({ error: "Not found." }, 404);
+      return env.ASSETS.fetch(request);
+    } catch (error) {
+      console.error(error);
+      return json({ error: "Something went wrong. Please try again." }, 500);
+    }
+  },
+
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    if (env.KEEP_WARM === "1") {
+      await runner(env).fetch("http://runner/health");
+    }
+  },
+} satisfies ExportedHandler<Env>;

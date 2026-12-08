@@ -1,0 +1,27 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "microdrama-reviewer",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "routes": [{ "pattern": "review.theboringit.com", "custom_domain": true }],
+  "assets": { "directory": "../web", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "containers": [
+    {
+      "class_name": "ReviewRunner",
+      "scheduling_policy": "durable_object",
+      "images": { "base": { "dockerfile": "../Dockerfile" } }
+    }
+  ],
+  "durable_objects": { "bindings": [{ "name": "RUNNER", "class_name": "ReviewRunner" }] },
+  "exports": { "ReviewRunner": { "type": "durable-object", "storage": "sqlite" } },
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "microdrama-reviewer" }],
+  "vars": {
+    "R2_BUCKET_NAME": "microdrama-reviewer",
+    "KEEP_WARM": "0",
+    "BACKEND": "google",
+    "DEFECT_STRATEGY": "native",
+    "LIPSYNC_STRATEGY": "native"
+  },
+  "triggers": { "crons": ["*/5 * * * *"] }
+}
