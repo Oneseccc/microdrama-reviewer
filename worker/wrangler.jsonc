@@ -19,6 +19,7 @@
   "vars": {
     "R2_BUCKET_NAME": "microdrama-reviewer",
     "KEEP_WARM": "0",
+    "MAX_REVIEWS": "3",
     "BACKEND": "google",
     "DEFECT_STRATEGY": "native",
     "LIPSYNC_STRATEGY": "native"

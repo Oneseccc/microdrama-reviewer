@@ -6,7 +6,8 @@ video, and clicking one seeks the player to that moment.
 
 **Live:** https://review.theboringit.com (videos up to 100 seconds and 150 MB)
 
-The live site asks for a user name and password, because every review spends model credits.
+The live site asks for a user name and password, because every review spends model credits. It also stops
+accepting videos after `MAX_REVIEWS` (3) have been reviewed; deleting `limits/reviews.json` in the R2 bucket resets the count.
 
 The one-page write-up of the approach and results is in [WRITEUP.md](WRITEUP.md).
 

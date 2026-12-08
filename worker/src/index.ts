@@ -19,10 +19,25 @@ export interface Env {
   KEEP_WARM: string;
   AUTH_USER: string;
   AUTH_PASSWORD: string;
+  MAX_REVIEWS: string;
 }
 
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 const ID = /^[0-9a-f-]{8,64}$/;
+
+const LIMIT_KEY = "limits/reviews.json";
+const LIMIT_MESSAGE = "This demo has reached its limit of reviewed videos.";
+
+/** Ids of every video a review was started for. Deleting the object in R2 resets the count. */
+async function startedIds(env: Env): Promise<string[]> {
+  const object = await env.BUCKET.get(LIMIT_KEY);
+  const data = object ? ((await object.json()) as { ids?: string[] }) : null;
+  return Array.isArray(data?.ids) ? data.ids : [];
+}
+const maxReviews = (env: Env) => {
+  const n = Number(env.MAX_REVIEWS);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; // a missing or broken setting accepts nothing
+};
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const runner = (env: Env) => env.RUNNER.get(env.RUNNER.idFromName("main"));
@@ -69,6 +84,7 @@ export default {
     }
     try {
       if (path === "/api/uploads" && request.method === "POST") {
+        if ((await startedIds(env)).length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
         const id = crypto.randomUUID();
         return json({ id, uploadUrl: await presignedUpload(env, id) });
       }
@@ -82,6 +98,12 @@ export default {
         const existing = await env.BUCKET.get(`jobs/${id}/job.json`);
         const existingJob = existing ? ((await existing.json()) as any) : null;
         if (!existingJob || existingJob.status !== "done") {
+          const ids = await startedIds(env);
+          if (!ids.includes(id)) { // running the same video again does not use another place
+            if (ids.length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
+            await env.BUCKET.put(LIMIT_KEY, JSON.stringify({ ids: [...ids, id] }),
+              { httpMetadata: { contentType: "application/json" } });
+          }
           await env.BUCKET.put(`jobs/${id}/job.json`, JSON.stringify({
             id, status: "queued", stage: "", progress: 0, heartbeat: Date.now() / 1000, review: null, error: null,
           }), { httpMetadata: { contentType: "application/json" } });
