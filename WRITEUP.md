@@ -26,11 +26,11 @@ Three episodes, one run each, so these are indications and not stable rates.
 
 | Episode | Reference notes | Single prompt (baseline) | This system, strict–lenient | Issues written | Median timecode error |
 |---|---|---|---|---|---|
-| A, 87 s | 38 | 0 found | 9–14 found (24–37%) | 32 | 0.8 s |
+| A, 87 s | 38 | 0 found | 9–14 found (24–37%) | 31 | 0.8 s |
 | B, 166 s | 14 | 0–2 found | 1–4 found (7–29%) | 45 | 1.6 s |
-| C, 156 s | 16 | not run | 2–5 found (12–31%) | 44 | 0.9 s |
+| C, 156 s | 16 | not run | 2–5 found (12–31%) | 36 | 0.9 s |
 
-Share of the system's issues that matched a reference note: 28–44% on A, 2–9% on B, 5–11% on C. Some unmatched issues are real
+Share of the system's issues that matched a reference note: 29–45% on A, 2–9% on B, 6–14% on C. Some unmatched issues are real
 (for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
 this understates precision by an amount I could not measure.
 

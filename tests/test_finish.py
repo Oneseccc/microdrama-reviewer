@@ -134,3 +134,29 @@ async def test_one_kind_of_note_cannot_fill_the_list_but_defects_are_never_limit
     emitted = ctx3.extra["emitted"]
     assert len([i for i in emitted if i.startswith("f")]) == 4
     assert len([i for i in emitted if i.startswith("d")]) == 6
+
+
+def test_one_outfit_change_and_one_repeated_text_become_one_note_each():
+    from app.stages.finalize import dedupe
+    looks = [cand(f"l{i}", lane="consistency", category="Character consistency", shot=5, other_shot=2,
+                  source=f"look:{attr}:king", claim=f"king's {attr} changes: {what}")
+             for i, (attr, what) in enumerate([("top", "bare chest to shirt"), ("outerwear", "coat to jacket")])]
+    other = cand("l9", lane="consistency", category="Character consistency", shot=7, other_shot=2,
+                 source="look:hair:king", claim="king's hair changes: short to long")
+    texts = [cand(f"t{i}", lane="defect", category="Visual defects", shot=3 + i, source="text:in_world",
+                  claim='on-screen text "PORTRIT" is not real words') for i in range(2)]
+    out = dedupe(looks + [other] + texts)
+    assert [c.id for c in out] == ["t0", "l0", "l9"]
+    assert out[1].claim == "king's look changes: bare chest to shirt; coat to jacket"
+
+
+def test_verifier_is_told_whether_a_look_change_crosses_scenes(ctx3):
+    from app.schemas import Scene
+    from app.stages.verify import look_context
+    ctx3.shots[0].scene, ctx3.shots[1].scene, ctx3.shots[2].scene = 0, 0, 1
+    ctx3.scenes = [Scene(index=0, first_shot=0, last_shot=1, location="dorm room", time_of_day="night"),
+                   Scene(index=1, first_shot=2, last_shot=2, location="gala hall", time_of_day="night")]
+    same = look_context(ctx3, cand("a", shot=1, other_shot=0, source="look:top:x"))
+    other = look_context(ctx3, cand("b", shot=2, other_shot=0, source="look:top:x"))
+    assert "same scene" in same and "intentional" not in same
+    assert "dorm room" in other and "gala hall" in other and "intentional" in other

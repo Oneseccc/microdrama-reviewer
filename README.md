@@ -91,7 +91,8 @@ $7.40 (C); at the Flex tier, about half of that again for the Gemini share. The 
 | Models above, ranking that puts judgement notes before rule notes | 9–14 | 32 | as row 2 | as row 2 |
 | Scene critic and comparison on high reasoning, Claude Fable 5.2 as frame verifier | 9–14 | 33 | about $26.80 | 1,542 s |
 | Scene critic back on medium, comparison on high, Fable 5.2 as frame verifier | 9–15 | 36 | about $10.70 (estimated) | not measured |
-| **Current: models above, plus a limit per kind of note** | **9–14** | **32** | **about $8.90** | **about 700 s** |
+| Models above, plus a limit per kind of note | 9–14 | 32 | about $8.90 | about 700 s |
+| **Current: verifier told about scenes and costume changes; repeated notes merged** | **9–14** | **31** | **about $8.90** | **about 700 s** |
 
 **Episode B (166 s, 14 reference notes)**
 
@@ -101,13 +102,14 @@ $7.40 (C); at the Flex tier, about half of that again for the Gemini share. The 
 | Models above, Gemini called directly, first ranking | 0–1 | 53 | about $13.10 | 952 s |
 | Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | about $6.30 | 682 s |
 | Models above, ranking that puts judgement notes before rule notes | 1–4 | 52 | as row 2 | as row 2 |
-| **Current: models above, plus a limit per kind of note** | **1–4** | **45** | **about $13.10** | **about 950 s** |
+| **Models above, plus a limit per kind of note (not re-run with the scene change)** | **1–4** | **45** | **about $13.10** | **about 950 s** |
 
 **Episode C (156 s, 16 reference notes, a series the system had not seen before)**
 
 | Set-up | Found (strict–lenient) | Issues written | Cost | Time |
 |---|---|---|---|---|
-| **Current: models above, plus a limit per kind of note** | **2–5** | **44** | **about $12.30** | **789 s** |
+| Models above, plus a limit per kind of note | 2–5 | 44 | about $12.30 | 789 s |
+| **Current: verifier told about scenes and costume changes; repeated notes merged** | **2–5** | **36** | **about $12.30** | **789 s** |
 
 What the experiments showed:
 
@@ -120,6 +122,10 @@ What the experiments showed:
   returned nothing and the stage cost about $23 instead of about $3.
 - **A stronger frame verifier and high reasoning on the comparison changed little.** One more lenient match on
   episode A, four more issues written, and a higher cost; not enough to keep.
+- **Costume changes were the largest source of false flags.** On episode C, 15 character and defect notes were
+  checked by hand against the frames: 4 were real, 6 were deliberate costume changes (characters dressing for a
+  gala), 4 could not be confirmed and 1 was partly right. Telling the verifier which scene each shot belongs to, and
+  that a whole new outfit in a new place is intentional, removed all 6 and kept the same matches.
 - **Ranking matters as much as models.** Putting judgement notes ahead of rule notes raised episode B from 0–1 to
   1–4 found, but lowered the strict count on episode A from 12 to 9. Two episodes are too few to settle this.
 

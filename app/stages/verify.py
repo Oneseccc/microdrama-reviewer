@@ -50,6 +50,31 @@ A first reviewer suggested (it may be wrong): "{claim}"{line}
 best_image: null. reason: one sentence."""
 
 
+VISIBLE_IN_BOTH = ("Confirm only if the item or body part in question is clearly visible in BOTH images. If one image "
+                   "shows it from the side or back, in darkness, or covered by something, answer cannot_tell.")
+
+SAME_SCENE = ("Context: both images are from the same scene, so nothing about the character should differ. A real, "
+              "visible difference in hair, glasses, clothes or accessories is a continuity error to confirm. "
+              + VISIBLE_IN_BOTH)
+
+OTHER_SCENE = ("Context: the images are from two different scenes of the same episode. The earlier one is set in "
+               "\"{place_a}\" and the later one in \"{place_b}\". Characters do change clothes between scenes for a "
+               "reason in the story: dressing for an event, time passing, a transformation. Answer intentional when the "
+               "whole outfit is different and suits the new place or occasion, when the earlier clothes can be seen "
+               "set aside, or when the difference is a supernatural effect switching on or off. Confirm only when "
+               "the rest of the outfit is the same and just this one item differs, or when the character clearly "
+               "goes straight from one place to the other with no time to change. " + VISIBLE_IN_BOTH)
+
+
+def look_context(ctx, c: Candidate) -> str:
+    """What the frame verifier is told about a character-look change: same scene, or which two scenes."""
+    a, b = ctx.shots[c.other_shot], ctx.shots[c.shot]
+    if a.scene == b.scene:
+        return SAME_SCENE
+    place = {sc.index: sc.location for sc in ctx.scenes}
+    return OTHER_SCENE.format(place_a=place.get(a.scene, "an earlier place"), place_b=place.get(b.scene, "a later place"))
+
+
 def _frame(ctx, t: float, width: int | None = None) -> Path:
     p = ctx.job_dir / "verify" / f"v_{int(round(t * 1000)):08d}{'_' + str(width) if width else ''}.jpg"
     if not p.exists():
@@ -128,7 +153,9 @@ async def verify_stage(ctx, llm) -> None:
             images = evidence[c.id]
             labels = "; ".join(f"{i} = {label}" for i, (label, _, _) in enumerate(images))
             context = ""
-            if c.lane == "consistency":
+            if c.source.startswith("look:") and c.other_shot is not None:
+                context = look_context(ctx, c)
+            elif c.lane == "consistency":
                 context = ("Context: both images are from the same episode, which plays out over one continuous "
                            "stretch of story time. A character whose hair, glasses or clothes differ between the two "
                            "images is a continuity error to confirm, even if the shots are far apart or in different "

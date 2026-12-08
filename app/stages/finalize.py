@@ -59,12 +59,31 @@ def dedupe(cands: list[Candidate]) -> list[Candidate]:
 
     kept = [pick(g) for g in groups.values()]
     seen_looks: dict[str, Candidate] = {}
-    out = []
+    seen_text: set[str] = set()
+    pairs: dict[tuple, int] = {}  # (character, earlier shot, later shot) -> position in out
+    out: list[Candidate] = []
     for c in sorted(kept, key=lambda c: c.shot):
+        if c.source.startswith("text:"):
+            if c.claim.strip().lower() in seen_text:  # the same garbled text held across a cut is one issue
+                continue
+            seen_text.add(c.claim.strip().lower())
         if c.source.startswith("look:"):
             if c.source in seen_looks:
                 continue
             seen_looks[c.source] = c
+            # several items changing on one character between the same two shots is one outfit change, one note
+            label = c.source.split(":", 2)[-1]
+            key = (label, c.other_shot, c.shot)
+            if key in pairs:
+                first = out[pairs[key]]
+                extra = c.claim.split(": ", 1)[-1]
+                head, _, body = first.claim.partition(": ")
+                head = head if head.endswith("look changes") else f"{label}'s look changes"
+                out[pairs[key]] = first.model_copy(update=dict(
+                    claim=f"{head}: {body}; {extra}",
+                    severity_hint=first.severity_hint or c.severity_hint))
+                continue
+            pairs[key] = len(out)
         out.append(c)
     return out
 
