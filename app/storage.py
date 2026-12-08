@@ -24,10 +24,11 @@ class LocalStorage:
         self._lock = threading.Lock()
 
     def path(self, key: str) -> Path:
-        p = (self.root / key).resolve()
-        if self.root.resolve() not in p.parents:
+        # Pure string check: Path.resolve() is not reliable on Windows while other threads create the folders.
+        parts = key.replace("\\", "/").split("/")
+        if not key or key.startswith("/") or ":" in key or any(part in ("", ".", "..") for part in parts):
             raise ValueError("bad key")
-        return p
+        return self.root.joinpath(*parts)
 
     def get_file(self, key: str, dst: Path) -> Path:
         Path(dst).parent.mkdir(parents=True, exist_ok=True)

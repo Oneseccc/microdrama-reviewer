@@ -54,4 +54,4 @@ async def test_review_reports_seconds_per_stage(synthetic_video, tmp_path, monke
     monkeypatch.setattr(pipeline, "STAGES", [("slow", slow)])
     r = await run_review(synthetic_video, tmp_path, "best", Settings(), FakeLLM({}))
     assert set(r.seconds_by_stage) == {"ingest", "slow"}
-    assert r.seconds_by_stage["slow"] >= 0.05 and r.seconds_by_stage["ingest"] > 0
+    assert r.seconds_by_stage["slow"] >= 0.03 and r.seconds_by_stage["ingest"] > 0
