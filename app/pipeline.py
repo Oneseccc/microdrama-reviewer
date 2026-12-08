@@ -57,7 +57,7 @@ def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: P
 
 async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, llm: LLM,
                      progress: Callable[[str, float], None] | None = None,
-                     ledger: CostLedger | None = None) -> Review:
+                     ledger: CostLedger | None = None, ctx_sink: list | None = None) -> Review:
     started = time.monotonic()
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -65,6 +65,8 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     ctx = ReviewContext(job_dir=job_dir, mode=mode, settings=settings, progress=progress)
     if ledger is not None:
         ctx.ledger = ledger
+    if ctx_sink is not None:
+        ctx_sink.append(ctx)
 
     progress("ingest", 0.0)
     info = probe(src)
