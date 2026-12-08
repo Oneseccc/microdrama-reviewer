@@ -128,8 +128,7 @@ async def consistency_stage(ctx, llm) -> None:
         try:
             from_log: CharacterDiff = await llm.ask(
                 model=m.propose_model, schema=CharacterDiff, stage="consistency_log", effort="medium",
-                prompt=LOG_PROMPT.format(label=member.label, rows="
-".join(rows)))
+                prompt=LOG_PROMPT.format(label=member.label, rows="\n".join(rows)))
             seen = {(ch.attribute, min(ch.shot_a, ch.shot_b), max(ch.shot_a, ch.shot_b)) for ch in changes}
             for ch in from_log.changes[:6]:
                 key = (ch.attribute, min(ch.shot_a, ch.shot_b), max(ch.shot_a, ch.shot_b))
