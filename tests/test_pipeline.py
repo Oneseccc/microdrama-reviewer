@@ -43,3 +43,15 @@ def test_settings_from_env(monkeypatch):
     monkeypatch.setenv("DEFECT_STRATEGY", "native")
     monkeypatch.setenv("LIPSYNC_STRATEGY", "frames")
     assert load_settings() == Settings(backend="google", defect_strategy="native")
+
+
+async def test_review_reports_seconds_per_stage(synthetic_video, tmp_path, monkeypatch):
+    import asyncio
+
+    async def slow(ctx, llm):
+        await asyncio.sleep(0.05)
+
+    monkeypatch.setattr(pipeline, "STAGES", [("slow", slow)])
+    r = await run_review(synthetic_video, tmp_path, "best", Settings(), FakeLLM({}))
+    assert set(r.seconds_by_stage) == {"ingest", "slow"}
+    assert r.seconds_by_stage["slow"] >= 0.05 and r.seconds_by_stage["ingest"] > 0

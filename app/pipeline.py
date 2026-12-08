@@ -79,16 +79,19 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     ctx.video, ctx.duration, ctx.width, ctx.height, ctx.fps = proxy, info.duration, info.width, info.height, info.fps
     ctx.audio = extract_audio(proxy, job_dir / "audio.wav")
     ctx.shots = detect_shots(proxy, info.duration)
+    timings: dict[str, float] = {"ingest": time.monotonic() - started}
 
     stages = list(STAGES)
     for n, (name, stage) in enumerate(stages):
         progress(name, n / max(1, len(stages)))
+        stage_started = time.monotonic()
         try:
             await stage(ctx, llm)
         except Exception as exc:  # one failed stage must never fail the review
             log.exception("stage %s failed", name)
             ctx.warnings.append(f"{name}: {exc}")
+        timings[name] = time.monotonic() - stage_started
     progress("done", 1.0)
     return Review(issues=ctx.issues, warnings=ctx.warnings, cost_usd=ctx.ledger.total_usd(),
                   seconds=time.monotonic() - started, mode=mode, backend=settings.backend,
-                  cost_by_stage=ctx.ledger.by_stage())
+                  cost_by_stage=ctx.ledger.by_stage(), seconds_by_stage=timings)

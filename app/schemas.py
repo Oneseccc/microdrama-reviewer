@@ -118,3 +118,4 @@ class Review(BaseModel):
     mode: str
     backend: str
     cost_by_stage: dict[str, float] = {}
+    seconds_by_stage: dict[str, float] = {}

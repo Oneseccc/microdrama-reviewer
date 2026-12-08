@@ -57,6 +57,7 @@ async def run_cut(cut, args, settings: Settings) -> dict:
     llm = make_llm(ledger, settings, job_dir, cache_dir)
     judge_llm = OpenRouterLLM(ledger, DiskCache(cache_dir), os.environ["OPENROUTER_API_KEY"], job_dir)
     funnel: dict = {}
+    stage_seconds: dict = {}
     if args.baseline:
         proxy = job_dir / "proxy.mp4"
         if not proxy.exists():
@@ -72,6 +73,7 @@ async def run_cut(cut, args, settings: Settings) -> dict:
                                   progress=lambda stage, frac: print(f"  [{frac:4.0%}] {stage}", flush=True))
         ctx = sink[0]
         issues, shots, seconds, warnings = review.issues, ctx.shots, review.seconds, review.warnings
+        stage_seconds = review.seconds_by_stage
         emitted = ctx.extra.get("emitted", set())
         proposed = Counter(prefix(c.source) for c in ctx.candidates)
         confirmed = Counter(prefix(c.source) for c in ctx.candidates
@@ -97,7 +99,8 @@ async def run_cut(cut, args, settings: Settings) -> dict:
         cut=cut.name, arm=args.arm, score=s.model_dump(), score_lenient=lenient.model_dump(),
         lenient_pairs=[[i, j] for i, j in lenient_assigned], weighted=weighted(s), review_cost=review_cost,
         judge_cost=ledger.total_usd() - review_cost, cost_by_stage=ledger.by_stage(),
-        cost_by_backend=ledger.by_backend(), seconds=seconds, warnings=warnings, funnel=funnel,
+        cost_by_backend=ledger.by_backend(), seconds=seconds, seconds_by_stage=stage_seconds, warnings=warnings, funnel=funnel,
+        calls=[dict(stage=e["stage"], model=e["model"], backend=e["backend"], usd=e["cost_usd"], tin=e["input_tokens"], tout=e["output_tokens"], s=round(e["seconds"], 2)) for e in ledger.entries],
         tokens_by_stage={st: [sum(e["input_tokens"] for e in ledger.entries if e["stage"] == st),
                               sum(e["output_tokens"] for e in ledger.entries if e["stage"] == st),
                               sum(1 for e in ledger.entries if e["stage"] == st)]
