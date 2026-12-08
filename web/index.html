@@ -96,8 +96,8 @@
         building and testing it, and each review costs several dollars, so I cannot pay for further reviews myself.
         A review of a 90-second episode costs roughly $6 to $9 on your accounts; a 3-minute one roughly $10 to $13.</p>
         <p>Your keys are sent over HTTPS, used only for the review you start, and never stored on the server or written
-        to any log. They stay in this browser tab until you close it. You can set a spending limit on a key, and
-        delete it afterwards.</p>
+        to any log. They are remembered in this browser only, so you enter them once; "Forget my keys" removes them.
+        You can set a spending limit on a key, and delete it afterwards.</p>
       </div>
       <label for="orKey">OpenRouter API key <span class="req">required</span></label>
       <input id="orKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-...">
@@ -107,6 +107,7 @@
       <input id="gmKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
       <p class="hint">Lets Gemini watch the video at full frame rate, which finds more issues. Without it, everything
         runs through OpenRouter. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key</a></p>
+      <button class="ghost" id="forget" type="button" style="display:none; margin-top:12px; padding:5px 12px; font-size:13px">Forget my keys</button>
     </div>
     <label class="filebtn">Choose video<input id="file" type="file" accept="video/*" hidden></label>
   </section>
@@ -202,12 +203,21 @@ function put(url, file, onProgress) {
 const MAX_SECONDS = 300;
 let needKeys = false;
 const KEY_FIELDS = { orKey: "reviewer.openrouterKey", gmKey: "reviewer.geminiKey" };
-/** Keys live in this tab only (sessionStorage), so "Run again" works after a reload; closing the tab forgets them. */
+/** Keys are remembered in this browser (localStorage) so they are typed once; "Forget my keys" removes them. */
 function loadKeys() {
+  const saved = () => Object.keys(KEY_FIELDS).some((id) => $(id).value.trim());
   for (const [id, name] of Object.entries(KEY_FIELDS)) {
-    try { $(id).value = sessionStorage.getItem(name) || ""; } catch (e) {}
-    $(id).oninput = () => { try { sessionStorage.setItem(name, $(id).value.trim()); } catch (e) {} };
+    try { $(id).value = localStorage.getItem(name) || ""; } catch (e) {}
+    $(id).oninput = () => {
+      try { const v = $(id).value.trim(); v ? localStorage.setItem(name, v) : localStorage.removeItem(name); } catch (e) {}
+      show($("forget"), saved(), "inline-block");
+    };
   }
+  $("forget").onclick = () => {
+    for (const [id, name] of Object.entries(KEY_FIELDS)) { $(id).value = ""; try { localStorage.removeItem(name); } catch (e) {} }
+    show($("forget"), false); $("orKey").focus();
+  };
+  show($("forget"), saved(), "inline-block");
 }
 const keyOf = (id) => $(id).value.trim();
 function videoSeconds(file) {
