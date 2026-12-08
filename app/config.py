@@ -26,11 +26,15 @@ class ModeConfig(BaseModel):
     av_verify_model: str
     filter_model: str
     first_viewer: bool
+    critic_effort: str = "medium"
+    consistency_effort: str = "medium"
+    verify_effort: str = "medium"
 
 
 CARBON = "google/gemini-4-carbon"
 HYDROGEN = "google/gemini-4-hydrogen"
 NEON = "google/gemini-4-neon"
+FABLE = "anthropic/claude-fable-5.2"
 OPUS = "anthropic/claude-opus-5.5"
 SONNET = "anthropic/claude-sonnet-5.5"
 HAIKU = "anthropic/claude-haiku-5.5"
@@ -47,6 +51,7 @@ MODES: dict[str, ModeConfig] = {
         av_verify_model=NEON, filter_model=HAIKU, first_viewer=True,
     ),
 }
+MODES["hydrogen"] = MODES["best"].model_copy(update=dict(map_model=HYDROGEN, critic_model=HYDROGEN))
 DEFAULT_MODE = "best"
 
 # Used by the Google client only (OpenRouter reports cost itself): $ per 1M input, output tokens.
@@ -56,12 +61,13 @@ PRICES: dict[str, tuple[float, float]] = {
     "gemini-4-neon": (3.0, 15.0),
 }
 
-MAX_UPLOAD_BYTES = 500 * 1024 * 1024
-MAX_DURATION_S = 300.0
+MAX_UPLOAD_BYTES = 150 * 1024 * 1024
+MAX_DURATION_S = 300.0  # ceiling for local scoring runs
+MAX_UPLOAD_DURATION_S = 100.0  # ceiling for videos uploaded through the site
 CLIP_HEIGHT = 960
 BRIEF_FINDINGS_CAP: int | None = None
 WHOLE_EPISODE_AS_FRAMES = False
-BUDGET_USD = 45.0
+BUDGET_USD = 60.0
 
 
 def settings_valid(s: Settings) -> bool:
@@ -72,3 +78,4 @@ def settings_valid(s: Settings) -> bool:
 
 REVIEWER_FILTER = True
 EDITORIAL_CAP_DIVISOR = 2.0
+MAX_NOTES_PER_RULE = 2

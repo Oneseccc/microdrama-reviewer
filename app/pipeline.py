@@ -57,7 +57,8 @@ def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: P
 
 async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, llm: LLM,
                      progress: Callable[[str, float], None] | None = None,
-                     ledger: CostLedger | None = None, ctx_sink: list | None = None) -> Review:
+                     ledger: CostLedger | None = None, ctx_sink: list | None = None,
+                     max_duration: float = MAX_DURATION_S) -> Review:
     started = time.monotonic()
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -70,8 +71,8 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
 
     progress("ingest", 0.0)
     info = probe(src)
-    if info.duration > MAX_DURATION_S:
-        raise TooLong("The video is longer than 5 minutes.")
+    if info.duration > max_duration:
+        raise TooLong(f"The video is longer than {max_duration:.0f} seconds.")
     proxy = job_dir / "proxy.mp4"
     if not proxy.exists():
         make_proxy(src, proxy)

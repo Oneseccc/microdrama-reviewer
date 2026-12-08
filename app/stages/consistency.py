@@ -119,7 +119,7 @@ async def consistency_stage(ctx, llm) -> None:
                         f"bottoms {look.bottoms}; accessories {look.accessories}; holding {look.held}; state {look.state}")
         try:
             diff: CharacterDiff = await llm.ask(
-                model=m.propose_model, schema=CharacterDiff, stage="consistency_character", effort="medium",
+                model=m.propose_model, schema=CharacterDiff, stage="consistency_character", effort=m.consistency_effort,
                 prompt=CHARACTER_PROMPT.format(label=member.label, description=member.description, rows="\n".join(rows)),
                 images=[(f"S{i}", keyframe_path(ctx, i, "mid")) for i in shots])
         except LLMError:
@@ -127,7 +127,7 @@ async def consistency_stage(ctx, llm) -> None:
         changes = list(diff.changes)
         try:
             from_log: CharacterDiff = await llm.ask(
-                model=m.propose_model, schema=CharacterDiff, stage="consistency_log", effort="medium",
+                model=m.propose_model, schema=CharacterDiff, stage="consistency_log", effort=m.consistency_effort,
                 prompt=LOG_PROMPT.format(label=member.label, rows="\n".join(rows)))
             seen = {(ch.attribute, min(ch.shot_a, ch.shot_b), max(ch.shot_a, ch.shot_b)) for ch in changes}
             for ch in from_log.changes[:6]:
@@ -149,7 +149,7 @@ async def consistency_stage(ctx, llm) -> None:
     async def scene_pass(shots: list[int], what: str):
         try:
             diff: SceneDiff = await llm.ask(
-                model=m.propose_model, schema=SceneDiff, stage="consistency_scene", effort="medium",
+                model=m.propose_model, schema=SceneDiff, stage="consistency_scene", effort=m.consistency_effort,
                 prompt=SCENE_PROMPT.format(what=what),
                 images=[(f"S{i}", keyframe_path(ctx, i, "mid")) for i in shots])
         except LLMError:

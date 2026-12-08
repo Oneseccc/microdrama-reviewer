@@ -133,7 +133,7 @@ async def verify_stage(ctx, llm) -> None:
                            "stretch of story time. A character whose hair, glasses or clothes differ between the two "
                            "images is a continuity error to confirm, even if the shots are far apart or in different "
                            "rooms; it is not a deliberate costume change.")
-            out = await llm.ask(model=m.verify_model, schema=VerifyOut, stage="verify_frames", effort="medium",
+            out = await llm.ask(model=m.verify_model, schema=VerifyOut, stage="verify_frames", effort=m.verify_effort,
                                 prompt=FRAMES_PROMPT.format(claim=c.claim, labels=labels, context=context),
                                 images=[(f"image {i}: {label}", p) for i, (label, p, _) in enumerate(images)])
             frame_time = None

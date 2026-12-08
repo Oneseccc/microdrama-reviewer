@@ -58,7 +58,7 @@ async def test_job_not_a_video_fails_plainly(storage, runner, tmp_path):
 async def test_job_too_long_fails_plainly(storage, runner, long_video):
     storage.put_file("uploads/j3/source", long_video, "video/mp4")
     runner.submit("j3", "best")
-    assert (await wait_done(storage, "j3"))["error"] == "The video is longer than 5 minutes."
+    assert (await wait_done(storage, "j3"))["error"] == "The video is longer than 100 seconds."
 
 
 async def test_missing_upload_fails_plainly(storage, runner):

@@ -19,7 +19,7 @@ export interface Env {
   KEEP_WARM: string;
 }
 
-const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 const ID = /^[0-9a-f-]{8,64}$/;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -70,7 +70,7 @@ export default {
         if (!ID.test(id)) return json({ error: "Bad id." }, 400);
         const head = await env.BUCKET.head(`uploads/${id}/source`);
         if (!head) return json({ error: "Upload not found." }, 400);
-        if (head.size > MAX_UPLOAD_BYTES) return json({ error: "The file is larger than 500 MB." }, 413);
+        if (head.size > MAX_UPLOAD_BYTES) return json({ error: "The file is larger than 150 MB." }, 413);
         const existing = await env.BUCKET.get(`jobs/${id}/job.json`);
         const existingJob = existing ? ((await existing.json()) as any) : null;
         if (!existingJob || existingJob.status !== "done") {

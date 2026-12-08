@@ -6,10 +6,10 @@
 <title>Episode Reviewer</title>
 <style>
   :root { --bg:#f6f7f9; --card:#fff; --ink:#16181d; --muted:#667085; --line:#e3e6eb; --accent:#3b5bdb;
-          --crit:#c92a2a; --critbg:#ffe3e3; --minor:#8a6d00; --minorbg:#fff3bf; }
+          --crit:#c92a2a; --critbg:#ffe3e3; --minor:#8a6d00; --minorbg:#fff3bf; --ok:#2b8a3e; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#111317; --card:#1a1d23; --ink:#eceef2; --muted:#98a2b3; --line:#2a2e37; --accent:#8da2fb;
-            --crit:#ffa8a8; --critbg:#4a1d1d; --minor:#ffe066; --minorbg:#463c0a; }
+            --crit:#ffa8a8; --critbg:#4a1d1d; --minor:#ffe066; --minorbg:#463c0a; --ok:#51cf66; }
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -21,7 +21,7 @@
   button.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); }
   main { padding:20px; max-width:1200px; margin:0 auto; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
-  #start { text-align:center; padding:48px 18px; }
+  #start { text-align:center; padding:48px 18px; margin-bottom:20px; }
   #start p { color:var(--muted); margin:8px 0 18px; }
   .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:12px 0 6px; }
   .bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
@@ -44,6 +44,24 @@
   #filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
   #filters button { padding:4px 10px; font-size:13px; }
   .err { color:var(--crit); }
+  #stepsCard { display:none; margin-bottom:20px; }
+  #stepsCard summary { cursor:pointer; font-weight:600; }
+  #stepsHead { color:var(--muted); font-weight:400; margin-left:8px; }
+  #steps { list-style:none; margin:12px 0 0; padding:0; columns:300px; column-gap:32px; }
+  #steps li { break-inside:avoid; display:flex; gap:10px; align-items:center; padding:5px 0; color:var(--muted); min-width:0; }
+  #steps .dot { width:18px; height:18px; flex:none; border-radius:50%; border:2px solid var(--line); display:grid;
+                place-items:center; font-size:11px; font-weight:700; line-height:1; }
+  #steps .name { flex:1; min-width:0; }
+  #steps .state { font-size:12px; white-space:nowrap; }
+  #steps li.loading { color:var(--ink); font-weight:600; }
+  #steps li.loading .dot { border-color:var(--line); border-top-color:var(--accent); animation:spin .8s linear infinite; }
+  #steps li.done { color:var(--ink); }
+  #steps li.done .dot { background:var(--ok); border-color:var(--ok); color:#fff; }
+  #steps li.rejected .dot, #steps li.failed .dot { background:var(--crit); border-color:var(--crit); color:var(--card); }
+  #steps li.rejected, #steps li.failed { color:var(--crit); }
+  #stepNote { margin:10px 0 0; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #steps li.loading .dot { animation:none; border-color:var(--accent); } }
   footer { color:var(--muted); font-size:13px; margin-top:14px; }
 </style>
 </head>
@@ -56,13 +74,16 @@
 <main>
   <section id="start" class="card">
     <h2 style="margin:0">Upload an episode</h2>
-    <p>One video file, up to 5 minutes and 500 MB. The review takes a few minutes.</p>
+    <p>One video file, up to 100 seconds and 150 MB. The review takes a few minutes.</p>
     <label class="filebtn">Choose video<input id="file" type="file" accept="video/*" hidden></label>
-    <div id="progress" style="display:none; max-width:460px; margin:22px auto 0">
+  </section>
+  <section id="stepsCard" class="card">
+    <details id="stepsBox" open>
+      <summary>Review steps<span id="stepsHead"></span></summary>
       <div class="bar"><i id="fill"></i></div>
-      <div id="status" style="color:var(--muted)"></div>
-    </div>
-    <p id="error" class="err" style="display:none"></p>
+      <ol id="steps"></ol>
+    </details>
+    <p id="error" class="err" role="alert" style="display:none"></p>
     <button id="retry" style="display:none">Run again</button>
   </section>
   <section id="review">
@@ -77,21 +98,53 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const STAGES = { queued:"Starting the review worker…", starting:"Starting…", ingest:"Preparing the video",
-  speech:"Transcribing dialogue", audio:"Measuring audio", keyframes:"Extracting frames",
-  episode_map:"Watching the whole episode", factsheets:"Describing every shot", editing_rules:"Checking the edit",
-  scene_critic:"Reviewing each scene", first_viewer:"Watching as a first-time viewer",
-  consistency:"Comparing characters and sets across shots", defects:"Inspecting frames for defects",
-  lipsync:"Checking lip-sync", verify:"Double-checking every finding", finalize:"Writing the notes",
-  saving:"Saving results", done:"Done" };
-let currentId = null, activeFilter = "All", lastReview = null;
+const STEPS = [["check","Check the file"], ["upload","Upload the video"], ["queued","Start the review worker"],
+  ["ingest","Prepare the video"], ["speech","Transcribe dialogue"], ["audio","Measure audio"],
+  ["keyframes","Extract frames"], ["episode_map","Watch the whole episode"], ["factsheets","Describe every shot"],
+  ["editing_rules","Check the edit"], ["scene_critic","Review each scene"],
+  ["first_viewer","Watch as a first-time viewer"], ["consistency","Compare characters and sets across shots"],
+  ["defects","Inspect frames for defects"], ["lipsync","Check lip-sync"], ["verify","Double-check every finding"],
+  ["finalize","Write the notes"], ["saving","Save results"]];
+const ORDER = STEPS.map((s) => s[0]);
+const MARK = { waiting:"", loading:"", done:"\u2713", rejected:"\u2715", failed:"\u2715" };
+const WORD = { waiting:"Waiting", loading:"Loading", done:"Done", rejected:"Rejected", failed:"Failed" };
+let currentId = null, activeFilter = "All", lastReview = null, reached = -1;
 
 function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return m + ":" + s.toFixed(1).padStart(4, "0"); }
 function show(el, on, display) { el.style.display = on ? (display || "block") : "none"; }
-function setStatus(text, frac) { show($("progress"), true); $("status").textContent = text;
-  $("fill").style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + "%"; }
-function fail(message, canRetry) { show($("progress"), false); $("error").textContent = message; show($("error"), true);
-  show($("retry"), !!canRetry, "inline-block"); }
+
+function buildSteps() {
+  const ol = $("steps"); ol.innerHTML = ""; reached = -1;
+  STEPS.forEach(([key, name]) => {
+    const li = document.createElement("li"); li.id = "step-" + key;
+    const dot = document.createElement("span"); dot.className = "dot"; dot.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span"); label.className = "name"; label.textContent = name;
+    const state = document.createElement("span"); state.className = "state";
+    li.append(dot, label, state); ol.appendChild(li);
+    setStep(key, "waiting");
+  });
+  show($("stepsCard"), true); $("stepsBox").open = true; show($("error"), false); show($("retry"), false);
+}
+function setStep(key, state, note) {
+  const li = $("step-" + key); if (!li) return;
+  li.className = state; li.querySelector(".dot").textContent = MARK[state];
+  li.querySelector(".state").textContent = note || WORD[state];
+}
+/** Marks every step before `key` done and `key` itself as loading. */
+function reach(key, note) {
+  const at = ORDER.indexOf(key); if (at < 0) return;
+  for (let i = 0; i < at; i++) if ($("step-" + ORDER[i]).className !== "done") setStep(ORDER[i], "done");
+  setStep(key, "loading", note); reached = at;
+  $("fill").style.width = Math.round(at / ORDER.length * 100) + "%";
+  $("stepsHead").textContent = "step " + (at + 1) + " of " + ORDER.length;
+}
+function fail(message, canRetry, state) {
+  if (!$("steps").children.length) buildSteps();
+  setStep(ORDER[Math.max(0, reached)], state || "failed");
+  $("stepsHead").textContent = state === "rejected" ? "rejected" : "failed";
+  $("error").textContent = message; show($("error"), true); show($("retry"), !!canRetry, "inline-block");
+  if (!canRetry) show($("start"), true);
+}
 
 async function api(path, options) {
   const r = await fetch(path, options);
@@ -112,21 +165,39 @@ function put(url, file, onProgress) {
   });
 }
 
+const MAX_SECONDS = 100;
+function videoSeconds(file) {
+  return new Promise((resolve) => {
+    const v = document.createElement("video"), url = URL.createObjectURL(file);
+    const done = (d) => { URL.revokeObjectURL(url); resolve(d); };
+    v.preload = "metadata";
+    v.onloadedmetadata = () => done(v.duration);
+    v.onerror = () => done(null);
+    v.src = url;
+  });
+}
+
 async function startUpload(file) {
-  show($("error"), false); show($("retry"), false);
-  if (file.size > 500 * 1024 * 1024) return fail("The file is larger than 500 MB.");
+  buildSteps(); reach("check");
+  if (file.size > 150 * 1024 * 1024) return fail("The file is larger than 150 MB.", false, "rejected");
+  const seconds = await videoSeconds(file);
+  if (seconds !== null && isFinite(seconds) && seconds > MAX_SECONDS)
+    return fail("This video is " + Math.round(seconds) + " seconds long. The limit is " + MAX_SECONDS + " seconds.",
+                false, "rejected");
   try {
-    setStatus("Preparing upload…", 0);
+    show($("start"), false);
+    reach("upload", "0%");
     const up = await api("/api/uploads", { method: "POST" });
     currentId = up.id;
-    await put(up.uploadUrl, file, (f) => setStatus("Uploading… " + Math.round(f * 100) + "%", f * 0.25));
+    await put(up.uploadUrl, file, (f) => setStep("upload", "loading", Math.round(f * 100) + "%"));
     await startReview();
   } catch (e) { fail(e.message); }
 }
 
 async function startReview() {
+  if (!$("steps").children.length) buildSteps();
   show($("error"), false); show($("retry"), false);
-  setStatus(STAGES.queued, 0.25);
+  reach("queued");
   await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: currentId, mode: "best" }) });
   history.replaceState(null, "", "?id=" + currentId);
@@ -137,15 +208,19 @@ async function poll() {
   try {
     const job = await api("/api/reviews/" + currentId);
     if (job.status === "done") return render(job.review);
-    if (job.status === "failed") return fail(job.error || "The review failed.", true);
-    const label = job.status === "queued" ? STAGES.queued : (STAGES[job.stage] || job.stage || "Working…");
-    setStatus(label, 0.25 + 0.75 * (job.progress || 0));
-  } catch (e) { setStatus("Waiting for the review worker…", 0.25); }
+    if (job.status === "failed") { if (ORDER.includes(job.stage)) reach(job.stage); return fail(job.error || "The review failed.", true); }
+    reach(job.status === "queued" || !ORDER.includes(job.stage) ? "queued" : job.stage);
+  } catch (e) { if (reached < ORDER.indexOf("queued")) reach("queued"); }
   setTimeout(poll, 2000);
 }
 
 function render(review) {
   lastReview = review;
+  if (!$("steps").children.length) buildSteps();
+  const took = review.seconds_by_stage || {};
+  ORDER.forEach((key) => setStep(key, "done", took[key] != null ? "Done · " + took[key].toFixed(1) + " s" : "Done"));
+  $("fill").style.width = "100%"; $("stepsBox").open = false; show($("error"), false); show($("retry"), false);
+  $("stepsHead").textContent = "all " + ORDER.length + " done in " + Math.round(review.seconds) + " s";
   show($("start"), false); show($("review"), true, "grid"); show($("again"), true, "inline-block");
   const video = $("video");
   if (!video.src) video.src = "/api/reviews/" + currentId + "/video";
@@ -181,11 +256,11 @@ function render(review) {
     + review.backend + warn;
 }
 
-$("file").onchange = (e) => { if (e.target.files[0]) startUpload(e.target.files[0]); };
-$("retry").onclick = () => startReview().catch((e) => fail(e.message, true));
+$("file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) startUpload(f); };
+$("retry").onclick = () => { buildSteps(); startReview().catch((e) => fail(e.message, true)); };
 $("again").onclick = () => { location.href = location.pathname; };
 const existing = new URLSearchParams(location.search).get("id");
-if (existing) { currentId = existing; setStatus("Loading…", 0.3); poll(); }
+if (existing) { currentId = existing; show($("start"), false); buildSteps(); reach("queued"); poll(); }
 </script>
 </body>
 </html>

@@ -146,6 +146,9 @@ class GoogleLLM(LLM):
                         getattr(usage, "thoughts_token_count", 0) or 0)
                     self.ledger.add(stage, model, self.backend, google_cost(model, tokens_in, tokens_out),
                                     tokens_in, tokens_out, time.monotonic() - started)
+                    finish = str(getattr((resp.candidates or [None])[0], "finish_reason", "") or "")
+                    if "MAX_TOKENS" in finish:  # asking again would spend the same allowance for the same nothing
+                        raise LLMError("the model ran out of output allowance before answering", retryable=False)
                     try:
                         result = schema.model_validate_json(resp.text or "")
                     except (ValidationError, ValueError) as exc:

@@ -50,7 +50,14 @@ def dedupe(cands: list[Candidate]) -> list[Candidate]:
     for c in cands:
         key = (c.shot, c.category) if c.lane == "editorial" else (c.shot, c.category, c.source)
         groups.setdefault(key, []).append(c)
-    kept = [next((c for c in g if c.severity_hint is not None), g[0]) for g in groups.values()]
+    def pick(group: list[Candidate]) -> Candidate:
+        hinted = next((c for c in group if c.severity_hint is not None), None)
+        if hinted is not None:
+            return hinted
+        # a judgement note beats a mechanical rule note about the same shot
+        return next((c for c in group if not c.source.startswith("rule:")), group[0])
+
+    kept = [pick(g) for g in groups.values()]
     seen_looks: dict[str, Candidate] = {}
     out = []
     for c in sorted(kept, key=lambda c: c.shot):
@@ -112,10 +119,17 @@ async def finalize_stage(ctx, llm) -> None:
     survivors = dedupe([c for c, ok in zip(confirmed, flags) if ok])
 
     def rank(c: Candidate) -> tuple:
-        strong = c.source.startswith(("rule:", "viewer:"))
-        return (0 if severity_for(c) == "critical" else 1, 0 if strong else 1, c.shot)
+        # Judgement notes (viewer, critic, story) come before mechanical rule notes: a strategist writes the former.
+        mechanical = c.source.startswith("rule:")
+        return (1 if mechanical else 0, 0 if severity_for(c) == "critical" else 1, c.shot)
 
-    editorial = sorted((c for c in survivors if c.lane == "editorial"), key=rank)
+    editorial, per_rule = [], {}
+    for c in sorted((c for c in survivors if c.lane == "editorial"), key=rank):
+        if c.source.startswith("rule:"):
+            per_rule[c.source] = per_rule.get(c.source, 0) + 1
+            if per_rule[c.source] > config.MAX_NOTES_PER_RULE:
+                continue
+        editorial.append(c)
     editorial = editorial[:editorial_cap(len(ctx.shots), config.EDITORIAL_CAP_DIVISOR)]
     brief = sorted((c for c in survivors if c.lane != "editorial"), key=rank)
     if config.BRIEF_FINDINGS_CAP is not None:

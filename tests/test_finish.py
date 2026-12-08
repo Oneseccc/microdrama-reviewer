@@ -83,7 +83,7 @@ class KeepAll(FakeLLM):
 async def test_brief_findings_uncapped_editorial_capped(ctx3):
     cats = ["Editing", "Story", "Performance", "Continuity", "Audio"]
     for i in range(30):
-        ctx3.candidates.append(cand(f"e{i}", shot=i % 3, category=cats[i % 5], source="rule:x", verify_on="none"))
+        ctx3.candidates.append(cand(f"e{i}", shot=i % 3, category=cats[i % 5], source=f"rule:x{i}", verify_on="none"))
     kinds = ["hand", "face", "body", "glitch"]
     for i in range(12):
         ctx3.candidates.append(cand(f"d{i}", lane="defect", shot=i % 3, category="Visual defects",
@@ -103,3 +103,19 @@ async def test_unconfirmed_dropped_and_wording_fallback(ctx3):
     ctx3.verdicts = {"a": verdict("a"), "b": verdict("b", verdict="rejected")}
     await finalize_stage(ctx3, FakeLLM({"wording": [LLMError("x")]}))
     assert [i.description for i in ctx3.issues] == ["First sentence."]
+
+
+async def test_judgement_notes_outrank_rules_and_rules_are_limited(ctx3):
+    # 3 shots -> editorial cap 8. Ten "too short" rule notes must not crowd out the critic's notes.
+    for i in range(10):
+        ctx3.candidates.append(cand(f"r{i}", shot=i % 3, category=["Editing", "Story", "Continuity", "Audio"][i % 4],
+                                    source="rule:too_short", verify_on="none"))
+    ctx3.candidates.append(cand("v1", shot=0, category="Audio", source="critic:voice", claim="voice is robotic"))
+    ctx3.candidates.append(cand("e1", shot=1, category="Performance", source="critic:emotion", claim="too casual"))
+    ctx3.candidates.append(cand("f1", shot=2, category="Performance", source="critic:framing", claim="too wide"))
+    for c in ctx3.candidates:
+        ctx3.verdicts[c.id] = verdict(c.id)
+    await finalize_stage(ctx3, KeepAll({}))
+    emitted = ctx3.extra["emitted"]
+    assert {"v1", "e1", "f1"} <= emitted
+    assert len([i for i in emitted if i.startswith("r")]) == 2

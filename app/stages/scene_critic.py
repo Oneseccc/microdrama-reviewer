@@ -74,7 +74,7 @@ async def scene_critic_stage(ctx, llm) -> None:
                                sheets=sheets, limit=max(1, (len(shots) + 1) // 2), run=run)
         try:
             out: CriticOut = await llm.ask(model=m.critic_model, prompt=prompt, schema=CriticOut, stage="scene_critic",
-                                           video=scene_ref(ctx, scene.index), effort="medium")
+                                           video=scene_ref(ctx, scene.index), effort=m.critic_effort)
         except LLMError:
             ctx.extra["critic_failed"] = ctx.extra.get("critic_failed", 0) + 1
             return []

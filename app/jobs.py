@@ -96,13 +96,14 @@ class JobRunner:
             if size is None:
                 raise _Plain("Upload not found.")
             if size > config.MAX_UPLOAD_BYTES:
-                raise _Plain("The file is larger than 500 MB.")
+                raise _Plain("The file is larger than 150 MB.")
             src = await asyncio.to_thread(self.storage.get_file, f"uploads/{id}/source", work / "source")
             install_stages()
             settings = load_settings()
             llm = make_llm(ledger, settings, work)
             review = await run_review(src, work, mode if mode in config.MODES else config.DEFAULT_MODE, settings, llm,
-                                      progress=progress, ledger=ledger)
+                                      progress=progress, ledger=ledger,
+                                      max_duration=config.MAX_UPLOAD_DURATION_S)
             job.stage = "saving"
             await asyncio.to_thread(self.storage.put_file, f"jobs/{id}/proxy.mp4", work / "proxy.mp4", "video/mp4")
             for p in sorted((work / "evidence").glob("*.jpg")) if (work / "evidence").exists() else []:
