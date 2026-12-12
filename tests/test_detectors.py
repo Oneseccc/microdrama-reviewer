@@ -169,3 +169,16 @@ async def test_an_unknown_reviewer_profile_is_refused(two_scenes, monkeypatch):
     monkeypatch.setattr(config, "REVIEWER_PROFILE", "someone")
     with pytest.raises(ValueError):
         await scene_critic_stage(two_scenes, FakeLLM({}))
+
+
+async def test_the_strategist_method_shows_the_first_viewer_no_example_from_a_reference_episode(two_scenes, monkeypatch):
+    from app import config
+    card = ViewerCard(unknown_who=[], unknown_where=[], mentioned_not_shown=[], viewer_questions=[])
+    asked = {}
+    for profile in config.REVIEWER_PROFILES:
+        monkeypatch.setattr(config, "REVIEWER_PROFILE", profile)
+        llm = FakeLLM({"first_viewer": [card, card]})
+        await first_viewer_stage(two_scenes, llm)
+        asked[profile] = " ".join(c["prompt"] for c in llm.calls)
+    assert '"the box"' in asked["principles"] and '"the key"' not in asked["principles"]
+    assert '"the key"' in asked["strategist"] and '"the box"' not in asked["strategist"] and "{" not in asked["strategist"]

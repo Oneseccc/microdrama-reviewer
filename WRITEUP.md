@@ -57,6 +57,9 @@ about 700 and cost $4.46 at Standard prices (about $4.85 on the bill), with ever
   found few of these. It also writes more than twice as many notes as the strategist did on B.
 - **Unmeasured:** lip-sync and glitch checks each produced one verified flag on episode C, but no reference note
   covers them. The distorted-hand check had no catch on the test episodes.
+- **Out of reach with one uploaded video:** notes that compare with earlier episodes, the series bible or the
+  previous cut, and notes that rewrite the script. Each is listed with how it could be added in the README
+  ("Known limits") and on the site ("How it works").
 - **Tried and rejected:**
   - Everything through one gateway (OpenRouter): 10 found on A against 12–15 with Gemini called directly, because the
     gateway gives no control over video frame rate or resolution.

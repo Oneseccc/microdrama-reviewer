@@ -4,6 +4,7 @@ import asyncio
 
 from pydantic import BaseModel
 
+from app import config
 from app.llm.base import LLMError, VideoRef
 from app.schemas import Candidate
 from app.stages.common import effort, mode, next_id, scene_shots, tc
@@ -47,6 +48,13 @@ unknown_where. If a line says "the box", "this room", "the letter" and you could
 it. Do not list things that are perfectly clear."""
 
 
+# The examples in PROMPT name things from one of the reference episodes. The strategist method uses examples
+# that come from no episode, so its result on that episode is not helped by the prompt.
+_REFERENCE_EXAMPLES, _NEUTRAL_EXAMPLES = '"the box", "this room", "the letter"', '"the key", "that door", "the photo"'
+assert _REFERENCE_EXAMPLES in PROMPT
+NEUTRAL_PROMPT = PROMPT.replace(_REFERENCE_EXAMPLES, _NEUTRAL_EXAMPLES)
+
+
 def prefix_ref(ctx, scene: int) -> VideoRef:
     return VideoRef(path=ctx.video, start=0, end=scene_shots(ctx, scene)[-1].end, fps=1)
 
@@ -67,7 +75,8 @@ async def first_viewer_stage(ctx, llm) -> None:
             for s in upto)
         try:
             card = await llm.ask(model=m.viewer_model, schema=ViewerCard, stage="first_viewer", effort=effort(ctx, "first_viewer"),
-                                 prompt=PROMPT.format(table=table, first=shots[0].index, last=shots[-1].index),
+                                 prompt=(NEUTRAL_PROMPT if config.REVIEWER_PROFILE == "strategist" else PROMPT).format(
+                                     table=table, first=shots[0].index, last=shots[-1].index),
                                  video=prefix_ref(ctx, scene.index))
         except LLMError:
             return scene, None

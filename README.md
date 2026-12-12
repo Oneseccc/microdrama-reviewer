@@ -520,8 +520,87 @@ uv run python -m eval.reselect eval/out/<arm>/r0/<cut> --word   # also words the
 
 ## Known limits
 
-- Tested on three episodes only; results differ a lot between them (see the write-up).
-- It writes more notes than a human reviewer does.
-- Voice and acting notes are the weakest area.
-- Lip-sync and glitch checks each produced one verified flag (episode C), but no reference note covers them, so
-  their accuracy is unmeasured. The distorted-hand check had no catch on the test episodes.
+The tool reviews one uploaded video on its own, and nothing else is given with it. These are the things a
+strategist notes that it does not do, or does poorly. Open a point for the reason and for how it could be added.
+The same list is on the site, under "How it works".
+
+<details>
+<summary><b>It does not know the earlier episodes of a series</b></summary>
+
+**Why:** Only one video is uploaded, so shots are compared within that episode. A strategist also remembers how a character looked, spoke and behaved before and what the story has set up, and notes when an episode breaks that. By hand count, about 6 of the 143 example notes are of this kind.
+
+**How it could be added:** A series memory. After each review, keep a sheet for every character (face, hair, outfit, voice, manner) and the story beats, stored per series. A new episode is then compared with those sheets. The upload would have to say which series and episode it is, or faces would be matched to the stored sheets. Two of the example episodes belong to one series, so this can be tested.
+
+</details>
+
+<details>
+<summary><b>It does not use a series bible or reference pictures of the cast</b></summary>
+
+**Why:** Nothing is provided with the upload. The tool names characters from captions and dialogue. It can flag a look that changes inside the episode, but not a look that differs from the intended design.
+
+**How it could be added:** An optional upload of the bible and the cast pictures. Each face on screen is compared with its reference, and the tone and the rules of the world are given to the story checks.
+
+</details>
+
+<details>
+<summary><b>It does not compare a cut with the previous cut</b></summary>
+
+**Why:** Each upload is reviewed on its own. The tool cannot say which earlier notes are fixed, which are still open and what is new.
+
+**How it could be added:** Keep the reviews of an episode, match the shots of two cuts by picture and dialogue, and carry every note forward as fixed, still there or moved. Only the changed shots would need a new review, which also makes a second cut cheaper and faster.
+
+</details>
+
+<details>
+<summary><b>It does not rewrite the script</b></summary>
+
+**Why:** It says when a line is unclear, refers to something that was not shown, or is spoken wrongly. It does not propose new dialogue, an added line or the removal of a voice-over. By hand count, about 12 of the 143 example notes do.
+
+**How it could be added:** A writer step that is given the scene, the story beats and the tone of the series and proposes a replacement line, shown as a suggestion and kept apart from the issues.
+
+</details>
+
+<details>
+<summary><b>Voice and acting are its weakest area</b></summary>
+
+**Why:** Notes such as too flat, wrong word stressed, sounds like a machine or not loud enough are seldom found. Episode B's notes are mostly of this kind, and 1 to 4 of its 14 were found.
+
+**How it could be added:** Measure the pitch, loudness, speed and pauses of every line in code and give them to the model with the sound. Compare each line with the other lines of the same speaker. Keep a voice print per character to catch a wrong voice.
+
+</details>
+
+<details>
+<summary><b>It misses judgements of taste</b></summary>
+
+**Why:** How an effect looks, a frame that is simply not good, acting and pace judged by feel. On episode A, 20 of the 38 notes were found by none of three runs, and most of them are of this kind.
+
+**How it could be added:** A description of how the strategists watch and judge, written from their notes, is in the code as a second method (README, "Two descriptions of the reviewer"). Beyond that it needs more episodes with notes.
+
+</details>
+
+<details>
+<summary><b>Not every note it writes is worth acting on</b></summary>
+
+**Why:** It writes more notes than a strategist does. On the live run of episode A, 21 to 23 of its 33 notes matched no strategist note. They have not been checked by hand, so how many are real problems is not known.
+
+**How it could be added:** Label the unmatched notes by hand as real or not, then tighten the filter for the kinds that are mostly not. It also needs an answer to how a real problem that the strategist did not note is scored.
+
+</details>
+
+<details>
+<summary><b>It is measured on little data</b></summary>
+
+**Why:** Three episodes, one run each, matched by an automatic judge. Two runs of the same episode differ: episode A gave 10 to 12 on one run and 12 to 18 on another. The lip-sync, glitch and distorted-hand checks are unmeasured, because no reference note covers them.
+
+**How it could be added:** More episodes with notes, several runs of each, two strategists on the same cut to learn how far two people agree, and a small hand-labelled set for the unmeasured checks.
+
+</details>
+
+<details>
+<summary><b>A review takes minutes and costs dollars</b></summary>
+
+**Why:** The live run of an 87-second episode took 6 min 30 s and cost about $4.50. An upload can be up to 150 MB and 5 minutes long.
+
+**How it could be added:** Google's Flex tier (half the Standard price, slower), fewer fact-sheet calls, the cheaper mode that is already in the code, and reviewing only the shots that changed since the last cut.
+
+</details>
