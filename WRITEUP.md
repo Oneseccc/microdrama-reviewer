@@ -30,7 +30,7 @@ Three episodes, one run each, so these are indications and not stable rates.
 |---|---|---|---|---|---|
 | A, 87 s | 38 | 0 found | 12–18 found (32–47%) | 35 | 1.3 s |
 | B, 166 s | 14 | 0–2 found | 1–4 found (7–29%) | 37 | 1.6 s |
-| C, 156 s | 16 | not run | 3–6 found (19–38%) | 31 | 0.9 s |
+| C, 156 s | 16 | not run | 3–6 found (19–38%) | 31 | 1.6 s |
 
 These are the notes the current rules select from the last full runs, computed from the saved model answers without
 new model calls (README, "Experiments"). The last full runs themselves, with two scene-critic passes and the older
@@ -78,6 +78,6 @@ about 700 and cost $4.46 at Standard prices (about $4.85 on the bill), with ever
 
 1. Test on more episodes; three is too few to tune on.
 2. Improve voice and delivery review, which is where most missed notes on B are.
-3. Run one paid review to confirm the price tier and time the side-by-side stages; then try the Flex tier (half
-   the Standard price, slower), fewer fact-sheet calls, and a cheaper mode already present in the code.
+3. Lower the cost: the Flex tier (half the Standard price, slower), fewer fact-sheet calls, and a cheaper mode
+   already present in the code.
 4. Ask how a real issue that the strategist did not note is scored, and set the note limits accordingly.

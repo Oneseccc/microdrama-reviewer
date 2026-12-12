@@ -356,7 +356,7 @@ Three reference episodes, one run per row. "Found" is how many of the strategist
 **Cost note.** Costs are what was billed, not list price. The Google project used for these runs was charged about
 1.8 times the standard Gemini price, which matches Google's "Priority" tier (for example $7.20 / $36 per million
 tokens for Carbon against $4 / $20 standard). Episode C was checked against the bill; the Google share of the other
-rows is scaled by the same factor. At the standard tier the current set-up would cost about $5.50 (A), $7.75 (B) and
+rows is scaled by the same factor. At the standard tier the set-up of the last full runs would cost about $5.50 (A), $7.75 (B) and
 $7.40 (C); at the Flex tier, about half of that again for the Gemini share. The code now asks for the Standard tier
 by name on every Gemini call, records the tier Google reports for each call and shows it with the review. One review
 has been run since that change (episode A, through the live site): Google reported Standard for all 140 Gemini
@@ -467,8 +467,10 @@ What the experiments showed:
   one more match per episode at most, for 8 to 16 more notes. The reference notes that are missed were either
   never proposed by any check or rejected by the verifier or the filter (which of the two has not been measured),
   so the limits are not the place to gain them.
-- **Not measured: speed.** Running stages side by side and allowing 12 Gemini and 8 OpenRouter calls at a time
-  (6 and 4 before) changes no answer, which the replay confirms, but how much time it saves needs a paid review.
+- **Speed, measured once.** Running stages side by side and allowing 12 Gemini and 8 OpenRouter calls at a time
+  (6 and 4 before) changes no answer, which the replay confirms. The one live run since then took 390 seconds for
+  episode A against about 700 before; that run also made one scene-critic pass instead of two, so the share of
+  each change is not known.
   A provider that answers "too many requests" holds all calls to it for 4 to 32 seconds instead of failing.
 
 ## Layout
@@ -499,8 +501,9 @@ Open http://localhost:8000. With `R2_BUCKET` empty, uploads and results are kept
 | `DEFECT_STRATEGY`, `LIPSYNC_STRATEGY` | `native`, `frames` | `native` sends video at 4 fps and needs `BACKEND=google` |
 | `GOOGLE_CONCURRENCY`, `OPENROUTER_CONCURRENCY` | a number; default 12 and 8 | model calls each provider gets at one time. Lower them for a key with a small rate limit; as Worker variables they reach the container too |
 
-A review of an 87-second episode cost about $8.90 and took about 12 minutes in testing; a 156-second one cost about
-$12.30 and took about 13 minutes (see the cost note under Experiments).
+With the current set-up, one review of the 87-second episode took 6 min 30 s and cost $4.46 at Standard prices
+(about $4.85 on the bill). The earlier full runs cost about $8.90 and 12 minutes for that episode and about $12.30
+and 13 minutes for a 156-second one, at a higher price tier (see the cost note under Experiments).
 
 ## Tests
 
