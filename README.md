@@ -392,7 +392,8 @@ What the experiments showed:
   9–14 to 12–18 (13–19 together with the single pass).
 - **Repeated remarks are one note.** The same check writing the same sentence about several shots ("this shot adds
   nothing new", up to 12 times in one episode, of which two were shown) is now one note with a timecode for each
-  place.
+  place. The site lists it at every one of those timecodes, marked as a repeated note and naming the other
+  places.
 - **Not measured: speed.** Running stages side by side and allowing 12 Gemini and 8 OpenRouter calls at a time
   (6 and 4 before) changes no answer, which the replay confirms, but how much time it saves needs a paid review.
   A provider that answers "too many requests" holds all calls to it for 4 to 32 seconds instead of failing.

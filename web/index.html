@@ -228,6 +228,7 @@
           scroll-margin:80px; }
   .item:hover { border-color:var(--muted); }
   .item.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .item.twin { border-color:var(--accent); }
   .folded { display:flex; flex-direction:column; }
   .folded .item.more { border-bottom-left-radius:0; border-bottom-right-radius:0; }
   .also { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 14px; font-size:13px; color:var(--muted);
@@ -970,6 +971,8 @@ function toggle(label, options, current, onPick) {
 }
 function renderResult() {
   const example = R.kind === "example", m = matches(), crit = R.issues.filter((i) => i.severity === "critical").length;
+  const rowCount = R.issues.reduce((n, i) => n + places(i).length, 0);
+  const split = crit + " critical, " + (R.issues.length - crit) + " minor" + (rowCount > R.issues.length ? " · listed at " + rowCount + " places" : "");
   $("resTitle").textContent = example ? R.label + " · " + R.title : "Review finished";
   $("resSub").textContent = example
     ? "Models and reasoning levels as tested. " + (R.run_note || "")
@@ -979,13 +982,13 @@ function renderResult() {
   if (example) {
     tiles.append(...[
       tile("Strategist notes found", [String(m.byNote.size), h("small", { textContent: " of " + R.notes.length })], matchMode === "strict" ? "strict: the same problem" : "lenient: same moment and concern"),
-      tile("Issues written", [String(R.issues.length), h("small", { textContent: " · " + m.byIssue.size + " matched" })], crit + " critical, " + (R.issues.length - crit) + " minor"),
+      tile("Issues written", [String(R.issues.length), h("small", { textContent: " · " + m.byIssue.size + " matched" })], split),
       R.cost_usd != null && tile("Cost", "about $" + R.cost_usd.toFixed(2), R.cost_note || "as billed for the full run"),
       R.seconds != null && tile("Time", span(R.seconds), span(R.duration) + " of video")].filter(Boolean));
   } else {
     const rv = R.review;
     tiles.append(
-      tile("Issues", String(R.issues.length), crit + " critical, " + (R.issues.length - crit) + " minor"),
+      tile("Issues", String(R.issues.length), split),
       tile("Model cost", "$" + rv.cost_usd.toFixed(2), "at standard list prices"),
       tile("Time", span(rv.seconds), rv.backend === "google" ? "Gemini called directly" : "everything through OpenRouter"),
       tile("Reasoning", up.length ? up.length + " raised" : "Tested", up.length ? up.map((s) => s.name + " " + R.efforts[s.key]).join("; ") : "the levels the results were measured with"));
@@ -1015,7 +1018,12 @@ function renderResult() {
   }
   const list = $("list"); list.innerHTML = "";
   const keep = (idx) => statusFilter === "all" || (statusFilter === "matched") === hit.has(idx);
-  if (ai) R.issues.forEach((issue, i) => { if (keep(i) && (catFilter === "All" || issue.category === catFilter)) list.append(issueCard(issue, i, m)); });
+  if (ai) {
+    // A note that repeats is listed at each of its places, so the list reads in the order of the video.
+    const rows = [];
+    R.issues.forEach((issue, i) => { if (keep(i) && (catFilter === "All" || issue.category === catFilter)) places(issue).forEach((t, k) => rows.push({ issue, i, k, t })); });
+    rows.sort((a, b) => a.t - b.t || a.i - b.i).forEach((r) => list.append(issueCard(r.issue, r.i, m, r.k)));
+  }
   else R.notes.forEach((note, j) => { if (keep(j)) list.append(noteCard(note, j, m)); });
   if (!list.children.length) list.append(h("div", { className: "empty", textContent: size ? "Nothing matches these filters." : "No issues found." }));
   $("resNote").textContent = (example
@@ -1024,24 +1032,29 @@ function renderResult() {
   show($("resNote"), !!$("resNote").textContent);
   drawTimeline(m);
 }
-function issueCard(issue, i, m) {
-  const j = m.byIssue.get(i), example = R.kind === "example";
-  const el = h("button", { type: "button", className: "item" + (selected && selected.kind === "ai" && selected.index === i ? " active" : ""), id: "ai-" + i },
-    h("span", { className: "meta" }, h("span", { className: "tc", textContent: fmt(issue.timecode) }),
+/** Every timecode of a note: its own, then the other places where the same remark applies. */
+function places(issue) { return [issue.timecode, ...(issue.also_at || [])]; }
+function rowId(kind, index, place) { return kind + "-" + index + (place ? "-" + place : ""); }
+/** One row of the list: the note at one of its places. A repeated note names its other places on every row. */
+function issueCard(issue, i, m, k) {
+  const j = m.byIssue.get(i), example = R.kind === "example", at = places(issue), first = k === 0;
+  const on = selected && selected.kind === "ai" && selected.index === i;
+  const el = h("button", { type: "button", className: "item" + (on && selected.place === k ? " active" : on ? " twin" : ""), id: rowId("ai", i, k) },
+    h("span", { className: "meta" }, h("span", { className: "tc", textContent: fmt(at[k]) }),
       h("span", { className: "sev " + issue.severity, textContent: issue.severity }), h("span", { className: "cat", textContent: issue.category }),
-      h("span", { className: "grow" }), example && (j !== undefined ? h("span", { className: "chip ok", textContent: "✓ Matches a strategist note" })
+      at.length > 1 && h("span", { className: "chip accent", textContent: "Repeated note · " + (k + 1) + " of " + at.length }),
+      h("span", { className: "grow" }), example && first && (j !== undefined ? h("span", { className: "chip ok", textContent: "✓ Matches a strategist note" })
         : h("span", { className: "chip", textContent: "No matching note" }))),
     h("span", { textContent: issue.description }));
-  if (issue.evidence && issue.evidence.length) el.append(h("span", { className: "thumbs" }, issue.evidence.slice(0, 3).map((name) =>
+  // The frames and the strategist's note belong to the first place: that is where the note was checked and scored.
+  if (first && issue.evidence && issue.evidence.length) el.append(h("span", { className: "thumbs" }, issue.evidence.slice(0, 3).map((name) =>
     h("img", { loading: "lazy", alt: "evidence frame", src: location.origin + R.base + "/evidence/" + name }))));
-  if (j !== undefined) el.append(h("span", { className: "pair human" }, h("b", { textContent: "Strategist at " + fmt(R.notes[j].time) + ": " }), R.notes[j].text));
-  el.onclick = () => select("ai", i, false);
-  const also = issue.also_at || [];
-  if (!also.length) return el;
-  // The same remark at other places: one note, and a button for each place.
+  if (first && j !== undefined) el.append(h("span", { className: "pair human" }, h("b", { textContent: "Strategist at " + fmt(R.notes[j].time) + ": " }), R.notes[j].text));
+  el.onclick = () => select("ai", i, false, k);
+  if (at.length < 2) return el;
   el.classList.add("more");
-  return h("div", { className: "folded" }, el, h("div", { className: "also" }, h("span", { textContent: "Same note also at" }),
-    also.map((t) => h("button", { type: "button", textContent: fmt(t), "aria-label": "Jump to " + fmt(t), onclick: () => select("ai", i, false, t) }))));
+  return h("div", { className: "folded" }, el, h("div", { className: "also" }, h("span", { textContent: "The same note is also at" }),
+    at.map((t, n) => n !== k && h("button", { type: "button", textContent: fmt(t), "aria-label": "Go to the same note at " + fmt(t), onclick: () => select("ai", i, true, n) }))));
 }
 function noteCard(note, j, m) {
   const i = m.byNote.get(j);
@@ -1054,13 +1067,14 @@ function noteCard(note, j, m) {
   return el;
 }
 /** Highlights one note, lists it if a filter or the other list hides it, and seeks the player to it. */
-function select(kind, index, scroll, at) {
-  selected = { kind, index };
-  if (kind !== listMode || !$(kind + "-" + index)) { listMode = kind; statusFilter = "all"; catFilter = "All"; }
+function select(kind, index, scroll, place) {
+  place = place || 0;
+  selected = { kind, index, place };
+  if (kind !== listMode || !$(rowId(kind, index, place))) { listMode = kind; statusFilter = "all"; catFilter = "All"; }
   renderResult();
-  const el = $(kind + "-" + index);
+  const el = $(rowId(kind, index, place));
   if (el && scroll) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  const t = at !== undefined ? at : kind === "ai" ? R.issues[index].timecode : R.notes[index].time, video = $("video");
+  const t = kind === "ai" ? places(R.issues[index])[place] : R.notes[index].time, video = $("video");
   video.currentTime = Math.max(0, t - 0.5); video.play().catch(() => {});
 }
 function drawTimeline(m) {
@@ -1070,11 +1084,11 @@ function drawTimeline(m) {
   box.innerHTML = "";
   const lane = (label, kind, items, time, cls, hit) => {
     const rail = h("div", { className: "rail" });
-    const tick = (it, n, t, extra) => rail.append(h("button", { type: "button", "aria-label": label + " note at " + fmt(t),
+    const tick = (it, n, t, k) => rail.append(h("button", { type: "button", "aria-label": label + " note at " + fmt(t),
       title: fmt(t) + " · " + (it.description || it.text),
-      className: "tick " + cls(it) + (extra ? " also-at" : "") + (R.pairs && !hit.has(n) ? " dim" : "") + (selected && selected.kind === kind && selected.index === n ? " on" : ""),
-      style: "left:" + Math.min(100, t / total * 100) + "%", onclick: () => select(kind, n, true, extra ? t : undefined) }));
-    items.forEach((it, n) => { tick(it, n, time(it), false); (it.also_at || []).forEach((t) => tick(it, n, t, true)); });
+      className: "tick " + cls(it) + (k ? " also-at" : "") + (R.pairs && !hit.has(n) ? " dim" : "") + (selected && selected.kind === kind && selected.index === n ? " on" : ""),
+      style: "left:" + Math.min(100, t / total * 100) + "%", onclick: () => select(kind, n, true, k) }));
+    items.forEach((it, n) => { tick(it, n, time(it), 0); (it.also_at || []).forEach((t, k) => tick(it, n, t, k + 1)); });
     rail.append(h("i", { className: "playhead" }));
     box.append(h("div", { className: "lane" }, h("span", { textContent: label }), rail));
   };
