@@ -93,3 +93,14 @@ def test_tested_episodes_are_served_from_storage(client):
     assert c.get("/api/examples/a/evidence/f.jpg").content == b"jpg"
     assert c.get("/api/examples/zz").status_code == 404
     assert c.get("/api/examples/..%2Fjobs").status_code in (400, 404)
+
+
+def test_readme_diagrams_are_the_sources_the_site_renders():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    blocks = [b.strip() for b in re.findall(r"```mermaid\n(.*?)```", readme, re.S)]
+    sources = [(ROOT / "docs" / "diagrams" / f"{name}.mmd").read_text(encoding="utf-8").strip()
+               for name in ("pipeline", "model-call", "request")]
+    assert blocks == sources
+    for name in ("pipeline", "model-call", "request"):
+        for theme in ("light", "dark"):
+            assert (ROOT / "web" / "diagrams" / f"{name}.{theme}.svg").stat().st_size > 10_000

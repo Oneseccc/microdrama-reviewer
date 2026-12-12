@@ -162,6 +162,13 @@ def create_app() -> FastAPI:
                 raise HTTPException(404, "not found")
             return FileResponse(p, media_type="image/jpeg")
 
+        @app.get("/diagrams/{name}")
+        async def diagram(name: str):
+            p = WEB / "diagrams" / name
+            if not re.match(r"^[\w.-]+\.svg$", name) or not p.exists():
+                raise HTTPException(404, "not found")
+            return FileResponse(p, media_type="image/svg+xml")
+
         @app.get("/")
         async def index():
             return FileResponse(WEB / "index.html", media_type="text/html")

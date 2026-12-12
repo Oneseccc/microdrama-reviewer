@@ -1,0 +1,83 @@
+flowchart TB
+  SRC(["Uploaded video<br/>at most 150 MB and 300 s"])
+
+  subgraph INGEST["ingest: ffmpeg, no model"]
+    direction LR
+    PROXY["make_proxy<br/>H.264, CRF 20, constant frame rate"]
+    SHOTS["detect_shots<br/>scene score above 0.2, shots of 0.25 s or more"]
+    WAV["extract_audio<br/>audio.wav"]
+    PROXY --> SHOTS
+    PROXY --> WAV
+  end
+
+  subgraph LOCAL["measured locally, no model"]
+    direction LR
+    SPEECH["speech<br/>faster-whisper small, int8<br/>words with time and confidence,<br/>grouped into lines"]
+    AUDIO["audio<br/>loudness every 0.1 s in LUFS:<br/>volume jump of 6 LU or more, silence of 0.8 s or more,<br/>speech rate, unclear words, abrupt cut"]
+    KEYS["keyframes<br/>first, middle and last frame of every shot,<br/>full size and 540 px wide"]
+    SPEECH --> AUDIO
+  end
+
+  subgraph DESCRIBE["describe"]
+    direction LR
+    MAP["episode_map<br/>Gemini 4 Carbon, medium<br/>whole video at 2 fps and the shot table<br/>returns cast, scenes, beats, up to 4 story notes"]
+    SHEETS["factsheets<br/>Gemini 4 Hydrogen, low<br/>one call per shot: clip at 4 fps and keyframes<br/>returns scale, place, action,<br/>each character's look, on-screen text"]
+    MAP --> SHEETS
+  end
+
+  subgraph PROPOSE["propose: every result is a candidate, not yet an issue"]
+    direction LR
+    CRITIC["scene_critic<br/>Gemini 4 Carbon, medium, 2 passes<br/>per scene: clip at 4 fps, lines, fact sheets<br/>kinds: clarity, line_vs_picture, logic,<br/>emotion, voice, transition, framing"]
+    VIEWER["first_viewer<br/>Gemini 4 Hydrogen, low<br/>per scene: the episode from 0:00<br/>to the end of that scene at 1 fps"]
+    CONS["consistency<br/>Gemini 4 Hydrogen, medium<br/>per character: middle frames of up to<br/>16 appearances and the fact-sheet log;<br/>per scene: up to 8 frames"]
+    DEFECTS["defects<br/>Gemini 4 Hydrogen, low<br/>per shot: clip at 8 fps<br/>up to 2 findings with a box"]
+    LIPSYNC["lipsync<br/>Gemini 4 Hydrogen, low<br/>lines of 1.2 s or more with a visible face<br/>in a close or medium shot: clip at 12 fps"]
+    RULES["editing_rules, code<br/>wide_runs, too_short under 0.7 s, too_long,<br/>faceless_runs, title_without_face, nothing_new"]
+  end
+
+  CAND[("ctx.candidates<br/>id, lane, category, shot, claim,<br/>time or line or box, verify_on, source")]
+  ROUTE{"verify_on"}
+
+  subgraph VERIFY["verify: a different model looks at the evidence"]
+    direction LR
+    VF["verify_frames<br/>Claude Opus 5.5, medium<br/>3 frames within 0.25 s and a crop of the box,<br/>8-frame burst for glitches,<br/>6 frames across a spoken line, or the<br/>middle frames of the two shots compared"]
+    VC["verify_clip<br/>Gemini 4 Neon, medium<br/>the shot, or the line with 1 s either side,<br/>at 12 fps with sound"]
+  end
+
+  VERDICT{"verdict is<br/>confirmed?"}
+  JUDGE{"source is critic,<br/>viewer or story?"}
+  VOTE{"editor filter<br/>Claude Haiku 5.5, low<br/>3 votes: at least 2 keep?"}
+  DROP(["dropped"])
+
+  subgraph FINISH["finalize"]
+    direction TB
+    DEDUPE["dedupe<br/>one editorial note per shot and category, judgement beats rule;<br/>the same garbled text once; one note per outfit change"]
+    LIMIT["rank and limit<br/>judgement before rules, critical first, then shot order;<br/>4 per kind, 2 per rule, editorial cap = max(8, min(40, shots / 2));<br/>defect and look notes unlimited, other checks 3 each"]
+    WORD["wording<br/>Claude Haiku 5.5, low<br/>one sentence of at most 25 words"]
+    TIME["timecode_for and severity_for, code<br/>verifier's best frame, else the candidate's time,<br/>else line start + 1 s, else shot start + up to 2 s;<br/>always inside the shot"]
+    DEDUPE --> LIMIT --> WORD --> TIME
+  end
+
+  OUT(["Issue<br/>timecode, category, description,<br/>severity, shot, evidence frames"])
+
+  SRC --> INGEST
+  INGEST -- "proxy.mp4, shots, audio.wav" --> LOCAL
+  LOCAL -- "lines, frames" --> DESCRIBE
+  DESCRIBE -- "cast, scenes, fact sheets" --> PROPOSE
+  AUDIO -- "audio candidates" --> CAND
+  MAP -- "story notes" --> CAND
+  SHEETS -- "garbled on-screen text" --> CAND
+  PROPOSE --> CAND
+  CAND --> ROUTE
+  ROUTE -- "frames, burst" --> VF
+  ROUTE -- "clip" --> VC
+  ROUTE -- "none: measured or structural" --> JUDGE
+  VF --> VERDICT
+  VC --> VERDICT
+  VERDICT -- "no: rejected, cannot_tell, intentional" --> DROP
+  VERDICT -- "yes" --> JUDGE
+  JUDGE -- "yes" --> VOTE
+  JUDGE -- "no" --> DEDUPE
+  VOTE -- "yes" --> DEDUPE
+  VOTE -- "no" --> DROP
+  TIME --> OUT

@@ -1,0 +1,10 @@
+{ "theme": "base", "fontFamily": "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+  "flowchart": { "htmlLabels": true, "curve": "basis", "nodeSpacing": 28, "rankSpacing": 44, "padding": 10, "wrappingWidth": 520 },
+  "sequence": { "useMaxWidth": false, "actorMargin": 60, "messageMargin": 34, "wrap": false },
+  "themeVariables": { "fontSize": "14px", "primaryColor": "#ffffff", "primaryTextColor": "#14161b", "primaryBorderColor": "#b9c0cc",
+    "lineColor": "#5d6878", "secondaryColor": "#eceefd", "tertiaryColor": "#f7f8fa", "clusterBkg": "#f4f5f8", "clusterBorder": "#dfe3ea",
+    "edgeLabelBackground": "#f4f5f8", "titleColor": "#4338ca", "background": "#ffffff", "mainBkg": "#ffffff", "nodeBorder": "#b9c0cc",
+    "actorBkg": "#eceefd", "actorBorder": "#4338ca", "actorTextColor": "#14161b", "actorLineColor": "#b9c0cc", "signalColor": "#14161b",
+    "signalTextColor": "#14161b", "labelBoxBkgColor": "#eceefd", "labelBoxBorderColor": "#4338ca", "labelTextColor": "#14161b",
+    "loopTextColor": "#14161b", "noteBkgColor": "#fff4d6", "noteBorderColor": "#e3c366", "noteTextColor": "#14161b",
+    "sequenceNumberColor": "#ffffff", "activationBkgColor": "#eceefd", "activationBorderColor": "#4338ca" } }

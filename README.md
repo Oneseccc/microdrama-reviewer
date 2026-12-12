@@ -53,84 +53,191 @@ Timecodes are computed from the shot, line or frame the evidence came from. They
 
 ## Architecture
 
-The same diagrams are on the site under "How it works".
+The same three diagrams are on the site under "How it works". Their sources are in `docs/diagrams/`;
+`scripts/render_diagrams.sh` renders them for the site.
 
-### The pipeline
+### 1. Pipeline data flow
+
+Every stage reads and writes one shared `ReviewContext`. Stages run in the order shown. A proposing stage only adds
+candidates; nothing becomes an issue before it has passed the verifier and, for editorial notes, the filter. Stage
+names are the function names in `app/stages/`; model and reasoning level are the tested ones.
 
 ```mermaid
-flowchart LR
-  subgraph P1["1 Prepare (code)"]
-    direction TB
-    A1["ffmpeg: proxy, shots, frames"]
-    A2["faster-whisper: dialogue"]
-    A3["audio: loudness, silences, speech rate"]
+flowchart TB
+  SRC(["Uploaded video<br/>at most 150 MB and 300 s"])
+
+  subgraph INGEST["ingest: ffmpeg, no model"]
+    direction LR
+    PROXY["make_proxy<br/>H.264, CRF 20, constant frame rate"]
+    SHOTS["detect_shots<br/>scene score above 0.2, shots of 0.25 s or more"]
+    WAV["extract_audio<br/>audio.wav"]
+    PROXY --> SHOTS
+    PROXY --> WAV
   end
-  subgraph P2["2 Describe"]
-    direction TB
-    B1["Episode map<br/>Gemini 4 Carbon, medium"]
-    B2["Fact sheet per shot<br/>Gemini 4 Hydrogen, low"]
+
+  subgraph LOCAL["measured locally, no model"]
+    direction LR
+    SPEECH["speech<br/>faster-whisper small, int8<br/>words with time and confidence,<br/>grouped into lines"]
+    AUDIO["audio<br/>loudness every 0.1 s in LUFS:<br/>volume jump of 6 LU or more, silence of 0.8 s or more,<br/>speech rate, unclear words, abrupt cut"]
+    KEYS["keyframes<br/>first, middle and last frame of every shot,<br/>full size and 540 px wide"]
+    SPEECH --> AUDIO
   end
-  subgraph P3["3 Propose"]
-    direction TB
-    C1["Scene critic, 2 passes<br/>Gemini 4 Carbon, medium"]
-    C2["First-time viewer<br/>Gemini 4 Hydrogen, low"]
-    C3["Character and set comparison<br/>Gemini 4 Hydrogen, medium"]
-    C4["Visual defects<br/>Gemini 4 Hydrogen, low"]
-    C5["Lip-sync<br/>Gemini 4 Hydrogen, low"]
-    C6["Editing and audio rules<br/>code"]
+
+  subgraph DESCRIBE["describe"]
+    direction LR
+    MAP["episode_map<br/>Gemini 4 Carbon, medium<br/>whole video at 2 fps and the shot table<br/>returns cast, scenes, beats, up to 4 story notes"]
+    SHEETS["factsheets<br/>Gemini 4 Hydrogen, low<br/>one call per shot: clip at 4 fps and keyframes<br/>returns scale, place, action,<br/>each character's look, on-screen text"]
+    MAP --> SHEETS
   end
-  subgraph P4["4 Verify"]
-    direction TB
-    D1["Frame verifier<br/>Claude Opus 5.5, medium"]
-    D2["Clip verifier<br/>Gemini 4 Neon, medium"]
+
+  subgraph PROPOSE["propose: every result is a candidate, not yet an issue"]
+    direction LR
+    CRITIC["scene_critic<br/>Gemini 4 Carbon, medium, 2 passes<br/>per scene: clip at 4 fps, lines, fact sheets<br/>kinds: clarity, line_vs_picture, logic,<br/>emotion, voice, transition, framing"]
+    VIEWER["first_viewer<br/>Gemini 4 Hydrogen, low<br/>per scene: the episode from 0:00<br/>to the end of that scene at 1 fps"]
+    CONS["consistency<br/>Gemini 4 Hydrogen, medium<br/>per character: middle frames of up to<br/>16 appearances and the fact-sheet log;<br/>per scene: up to 8 frames"]
+    DEFECTS["defects<br/>Gemini 4 Hydrogen, low<br/>per shot: clip at 8 fps<br/>up to 2 findings with a box"]
+    LIPSYNC["lipsync<br/>Gemini 4 Hydrogen, low<br/>lines of 1.2 s or more with a visible face<br/>in a close or medium shot: clip at 12 fps"]
+    RULES["editing_rules, code<br/>wide_runs, too_short under 0.7 s, too_long,<br/>faceless_runs, title_without_face, nothing_new"]
   end
-  subgraph P5["5 Finish"]
-    direction TB
-    E1["Editor filter, 3 votes<br/>Claude Haiku 5.5, low"]
-    E2["Merge, rank, limit per kind<br/>code"]
-    E3["Wording<br/>Claude Haiku 5.5, low"]
+
+  CAND[("ctx.candidates<br/>id, lane, category, shot, claim,<br/>time or line or box, verify_on, source")]
+  ROUTE{"verify_on"}
+
+  subgraph VERIFY["verify: a different model looks at the evidence"]
+    direction LR
+    VF["verify_frames<br/>Claude Opus 5.5, medium<br/>3 frames within 0.25 s and a crop of the box,<br/>8-frame burst for glitches,<br/>6 frames across a spoken line, or the<br/>middle frames of the two shots compared"]
+    VC["verify_clip<br/>Gemini 4 Neon, medium<br/>the shot, or the line with 1 s either side,<br/>at 12 fps with sound"]
   end
-  V([Episode video]) --> P1 --> P2 --> P3 --> P4 --> P5 --> R([Issues: timecode, category, sentence, severity])
+
+  VERDICT{"verdict is<br/>confirmed?"}
+  JUDGE{"source is critic,<br/>viewer or story?"}
+  VOTE{"editor filter<br/>Claude Haiku 5.5, low<br/>3 votes: at least 2 keep?"}
+  DROP(["dropped"])
+
+  subgraph FINISH["finalize"]
+    direction TB
+    DEDUPE["dedupe<br/>one editorial note per shot and category, judgement beats rule;<br/>the same garbled text once; one note per outfit change"]
+    LIMIT["rank and limit<br/>judgement before rules, critical first, then shot order;<br/>4 per kind, 2 per rule, editorial cap = max(8, min(40, shots / 2));<br/>defect and look notes unlimited, other checks 3 each"]
+    WORD["wording<br/>Claude Haiku 5.5, low<br/>one sentence of at most 25 words"]
+    TIME["timecode_for and severity_for, code<br/>verifier's best frame, else the candidate's time,<br/>else line start + 1 s, else shot start + up to 2 s;<br/>always inside the shot"]
+    DEDUPE --> LIMIT --> WORD --> TIME
+  end
+
+  OUT(["Issue<br/>timecode, category, description,<br/>severity, shot, evidence frames"])
+
+  SRC --> INGEST
+  INGEST -- "proxy.mp4, shots, audio.wav" --> LOCAL
+  LOCAL -- "lines, frames" --> DESCRIBE
+  DESCRIBE -- "cast, scenes, fact sheets" --> PROPOSE
+  AUDIO -- "audio candidates" --> CAND
+  MAP -- "story notes" --> CAND
+  SHEETS -- "garbled on-screen text" --> CAND
+  PROPOSE --> CAND
+  CAND --> ROUTE
+  ROUTE -- "frames, burst" --> VF
+  ROUTE -- "clip" --> VC
+  ROUTE -- "none: measured or structural" --> JUDGE
+  VF --> VERDICT
+  VC --> VERDICT
+  VERDICT -- "no: rejected, cannot_tell, intentional" --> DROP
+  VERDICT -- "yes" --> JUDGE
+  JUDGE -- "yes" --> VOTE
+  JUDGE -- "no" --> DEDUPE
+  VOTE -- "yes" --> DEDUPE
+  VOTE -- "no" --> DROP
+  TIME --> OUT
 ```
 
-Design rules:
+### 2. One model call
+
+All stages reach a model through the same interface, `llm.ask` (`app/llm/`). It handles the answer cache, the choice
+of provider, retries, the fall-back and the cost ledger, so no stage contains provider code.
+
+```mermaid
+flowchart TB
+  ASK["llm.ask(model, prompt, schema, stage, effort, images, video, audio)<br/>the one interface every stage uses"]
+  KEY["cache key = SHA-256 of backend, model, prompt, schema name,<br/>effort and the digests of every image, clip and audio file"]
+  HIT{"answer on disk?"}
+  ROUTER{"Gemini model and<br/>a Gemini key given?"}
+  GOOGLE["GoogleLLM<br/>video uploaded once per review (Files API);<br/>a clip is a start and end offset plus fps, cut on the server;<br/>high media resolution; response_schema;<br/>thinking_level = effort; 6 calls at a time"]
+  OPENR["OpenRouterLLM<br/>clip cut with ffmpeg and sent as base64;<br/>strict json_schema; reasoning.effort = effort;<br/>data_collection = deny; 4 calls at a time"]
+  GERR{"HTTP result"}
+  FALL{"retryable?"}
+  PARSE{"output matches<br/>the schema?"}
+  LEDGER["ledger.add(stage, model, tokens, cost, seconds)<br/>cache.put(key, answer)"]
+  DONE(["typed result returned to the stage"])
+  FAIL(["LLMError: the stage skips that one call<br/>and the review continues"])
+
+  ASK --> KEY --> HIT
+  HIT -- "yes" --> DONE
+  HIT -- "no" --> ROUTER
+  ROUTER -- "yes" --> GOOGLE
+  ROUTER -- "no: Claude, or no Gemini key" --> OPENR
+  GOOGLE --> GERR
+  OPENR --> GERR
+  GERR -- "200" --> PARSE
+  GERR -- "408, 429, 5xx: up to 3 tries with backoff" --> FALL
+  GERR -- "402, 403 on Google: billing or quota" --> FALL
+  GERR -- "other 4xx" --> FAIL
+  FALL -- "yes, from Google: once through OpenRouter" --> OPENR
+  FALL -- "no" --> FAIL
+  PARSE -- "yes" --> LEDGER --> DONE
+  PARSE -- "no: ask once more, then give up" --> FAIL
+```
+
+### 3. Request sequence on Cloudflare
+
+A Worker in front of one container (`worker/src/index.ts`, `worker/src/runner.ts`, `app/jobs.py`). The video goes
+straight from the browser to R2; the keys travel in memory from the Worker through the Durable Object to the
+container and are never written to storage or logs.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant W as Cloudflare Worker
+  participant S as R2 bucket
+  participant D as Durable Object
+  participant C as Container (Python pipeline)
+  participant M as Gemini API and OpenRouter
+
+  B->>W: POST /api/login (user name, password)
+  W-->>B: Set-Cookie er_session (HMAC-SHA256, 7 days, HttpOnly)
+  B->>W: POST /api/uploads
+  W-->>B: id and a presigned PUT address (valid 1 hour)
+  B->>S: PUT uploads/{id}/source (the video, straight to storage)
+  B->>W: POST /api/reviews (id, keys, raised reasoning levels)
+  W->>M: are these keys valid? (free calls)
+  Note over W: refuses levels below the tested ones,<br/>checks the limit in limits/reviews.json
+  W->>S: write jobs/{id}/job.json (queued)
+  W->>D: POST /jobs (id, keys and levels, in memory only)
+  D->>C: start the container, wait for GET /health
+  D->>C: POST /jobs
+  C->>S: read uploads/{id}/source
+  loop every stage of the pipeline
+    C->>M: model calls with the visitor's keys
+    C->>S: job.json (stage, progress, heartbeat every 15 s)
+    B->>W: GET /api/reviews/{id} (every 2 s)
+    W->>S: read job.json
+    W-->>B: status, or failed if the heartbeat is older than 180 s
+  end
+  Note over D,C: the Durable Object checks /health every 60 s<br/>so the container is not stopped while a review runs
+  C->>S: proxy.mp4, evidence/*.jpg, job.json (done, with the review)
+  B->>W: GET /api/reviews/{id}/video (Range) and /evidence/*.jpg
+  W->>S: read the objects
+  W-->>B: video, frames and the list of issues
+```
+
+### Design rules
 
 - **No step checks its own work.** The model that proposes an issue never confirms it. Visual claims found by Gemini
   are checked by Claude, a different model family.
-- **Timecodes are computed** from the shot, line or frame of the evidence, never read from model text.
-- **Unconfirmed means dropped.** A claim the verifier rejects or cannot judge does not reach the list; editorial notes
-  also need two of three votes from the editor filter.
-- **One failed step never fails the review.** Each step is isolated; the result is then marked as a partial review.
-
-### Where it runs
-
-```mermaid
-flowchart LR
-  B["Browser<br/>page, keys and reasoning levels"]
-  W["Cloudflare Worker<br/>sign-in, API, review limit"]
-  DO["Durable Object<br/>starts and keeps the container alive"]
-  C["Container<br/>Python pipeline, ffmpeg, faster-whisper"]
-  R2[("R2 bucket<br/>uploads, job status, results,<br/>frames, tested episodes")]
-  G["Google Gemini API"]
-  OR["OpenRouter (Claude)"]
-  B -- "sign in, start review, poll status" --> W
-  B -- "video upload (presigned URL)" --> R2
-  W -- "job + keys, in memory" --> DO --> C
-  W <-- "status, video, frames" --> R2
-  C -- "status with heartbeat, results" --> R2
-  C -- "visitor's key" --> G
-  C -- "visitor's key" --> OR
-```
-
-1. The page asks the Worker for an upload address and sends the video straight to R2.
-2. The Worker asks each provider whether the keys are valid (a free call), refuses reasoning levels below the tested
-   ones, counts the review against the limit and hands the job to the Durable Object.
-3. The Durable Object starts the container and passes it the job. Keys are passed in memory only; they are never
-   stored or logged.
-4. The container runs the pipeline and writes its status to R2 with a heartbeat every 15 seconds.
-5. The page reads the status through the Worker every 2 seconds. If the heartbeat stops for three minutes, the review
-   is reported as failed and can be run again without uploading twice.
-6. The result, a smaller copy of the video and the evidence frames are stored in R2 and served behind the sign-in.
+- **Timecodes are computed.** `timecode_for` takes the time from the frame, line or shot the evidence came from,
+  never from model text.
+- **Unconfirmed means dropped.** Only the verdict `confirmed` passes; `rejected`, `cannot_tell` and `intentional` are
+  dropped, and so is a note with fewer than 2 of 3 filter votes.
+- **One failed step never fails the review.** Each stage runs in its own `try`; a failure becomes a warning and the
+  result is marked as a partial review.
 
 ## Models: who does what
 
@@ -143,7 +250,7 @@ Every model has one job. A model that proposes an issue never confirms it.
 | Scene critic (2 passes) | Gemini 4 Carbon | medium | each scene's video, its lines and fact sheets | story logic, clarity, framing, line versus picture, voice, acting, transitions |
 | First-time viewer | Gemini 4 Hydrogen | low | the episode so far, 1 fps | what a new viewer cannot follow: who is this, where are we, what was mentioned but never shown |
 | Character and set comparison | Gemini 4 Hydrogen | medium | one frame per appearance plus the fact-sheet log | hair, glasses, clothes, lighting, location or props that change between shots |
-| Visual defects | Gemini 4 Hydrogen | low | each shot at 4 fps | distorted hands and faces, glitches, morphing objects, garbled text |
+| Visual defects | Gemini 4 Hydrogen | low | each shot at 8 fps | distorted hands and faces, glitches, morphing objects, garbled text |
 | Lip-sync | Gemini 4 Hydrogen | low | each spoken line's clip | mouth movement that does not fit the words |
 | Frame verifier | Claude Opus 5.5 | medium | the claim and its frames | is the visual claim really visible? confirm, reject or cannot tell |
 | Clip verifier | Gemini 4 Neon | medium | the claim and its clip with sound | is the audio or delivery claim really audible? |
@@ -257,7 +364,7 @@ $12.30 and took about 13 minutes (see the cost note under Experiments).
 ## Tests
 
 ```bash
-uv run pytest            # 99 tests, no network or model calls
+uv run pytest            # 100 tests, no network or model calls
 cd worker && npm test    # Worker helpers
 ```
 

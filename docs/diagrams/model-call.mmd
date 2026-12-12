@@ -1,0 +1,29 @@
+flowchart TB
+  ASK["llm.ask(model, prompt, schema, stage, effort, images, video, audio)<br/>the one interface every stage uses"]
+  KEY["cache key = SHA-256 of backend, model, prompt, schema name,<br/>effort and the digests of every image, clip and audio file"]
+  HIT{"answer on disk?"}
+  ROUTER{"Gemini model and<br/>a Gemini key given?"}
+  GOOGLE["GoogleLLM<br/>video uploaded once per review (Files API);<br/>a clip is a start and end offset plus fps, cut on the server;<br/>high media resolution; response_schema;<br/>thinking_level = effort; 6 calls at a time"]
+  OPENR["OpenRouterLLM<br/>clip cut with ffmpeg and sent as base64;<br/>strict json_schema; reasoning.effort = effort;<br/>data_collection = deny; 4 calls at a time"]
+  GERR{"HTTP result"}
+  FALL{"retryable?"}
+  PARSE{"output matches<br/>the schema?"}
+  LEDGER["ledger.add(stage, model, tokens, cost, seconds)<br/>cache.put(key, answer)"]
+  DONE(["typed result returned to the stage"])
+  FAIL(["LLMError: the stage skips that one call<br/>and the review continues"])
+
+  ASK --> KEY --> HIT
+  HIT -- "yes" --> DONE
+  HIT -- "no" --> ROUTER
+  ROUTER -- "yes" --> GOOGLE
+  ROUTER -- "no: Claude, or no Gemini key" --> OPENR
+  GOOGLE --> GERR
+  OPENR --> GERR
+  GERR -- "200" --> PARSE
+  GERR -- "408, 429, 5xx: up to 3 tries with backoff" --> FALL
+  GERR -- "402, 403 on Google: billing or quota" --> FALL
+  GERR -- "other 4xx" --> FAIL
+  FALL -- "yes, from Google: once through OpenRouter" --> OPENR
+  FALL -- "no" --> FAIL
+  PARSE -- "yes" --> LEDGER --> DONE
+  PARSE -- "no: ask once more, then give up" --> FAIL

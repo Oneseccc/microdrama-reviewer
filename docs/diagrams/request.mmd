@@ -1,0 +1,34 @@
+sequenceDiagram
+  autonumber
+  participant B as Browser
+  participant W as Cloudflare Worker
+  participant S as R2 bucket
+  participant D as Durable Object
+  participant C as Container (Python pipeline)
+  participant M as Gemini API and OpenRouter
+
+  B->>W: POST /api/login (user name, password)
+  W-->>B: Set-Cookie er_session (HMAC-SHA256, 7 days, HttpOnly)
+  B->>W: POST /api/uploads
+  W-->>B: id and a presigned PUT address (valid 1 hour)
+  B->>S: PUT uploads/{id}/source (the video, straight to storage)
+  B->>W: POST /api/reviews (id, keys, raised reasoning levels)
+  W->>M: are these keys valid? (free calls)
+  Note over W: refuses levels below the tested ones,<br/>checks the limit in limits/reviews.json
+  W->>S: write jobs/{id}/job.json (queued)
+  W->>D: POST /jobs (id, keys and levels, in memory only)
+  D->>C: start the container, wait for GET /health
+  D->>C: POST /jobs
+  C->>S: read uploads/{id}/source
+  loop every stage of the pipeline
+    C->>M: model calls with the visitor's keys
+    C->>S: job.json (stage, progress, heartbeat every 15 s)
+    B->>W: GET /api/reviews/{id} (every 2 s)
+    W->>S: read job.json
+    W-->>B: status, or failed if the heartbeat is older than 180 s
+  end
+  Note over D,C: the Durable Object checks /health every 60 s<br/>so the container is not stopped while a review runs
+  C->>S: proxy.mp4, evidence/*.jpg, job.json (done, with the review)
+  B->>W: GET /api/reviews/{id}/video (Range) and /evidence/*.jpg
+  W->>S: read the objects
+  W-->>B: video, frames and the list of issues
