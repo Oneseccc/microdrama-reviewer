@@ -10,7 +10,7 @@ writes belongs in the repository.
 
 The manifest is a JSON list, one entry per episode:
 
-    {"id": "a", "label": "Episode A", "run": "eval/out/<arm>/r0/<cut>", "cost_usd": 8.9, "seconds": 701,
+    {"id": "a", "label": "Episode A", "run": "eval/out/<arm>/r0/<cut>", "cost_usd": 8.2, "seconds": 701,
      "result": "result.current.json", "run_note": "optional sentence shown with the results",
      "group": "earlier", "cost_note": "optional words under the cost, in place of 'as billed for the full run'"}
 

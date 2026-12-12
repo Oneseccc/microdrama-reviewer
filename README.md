@@ -64,7 +64,7 @@ One prompt to a vision model, the standard approach, found 0 on episode A and 0�
 - **One scene-critic pass instead of two.** The notes of the second pass took places from first-pass notes that matched more often. With one pass episode A went from 9–14 to 10–15, B and C kept their matches, and the review lost 12 to 15% of its cost.
 - **Rule notes no longer compete with judgement notes for a place.** Notes from measured rules (two wide shots in a row, a shot too short to register) rank last, so on a dense episode the cap removed all of them, and they were the ones that matched. Limited per rule instead, episode A went from 9–14 to 12–18.
 - **The same remark at several places is one note.** One check wrote the same sentence up to 12 times in an episode. It is now one note that lists every place, which leaves room for other notes.
-- **The Standard price tier and steps running side by side.** The earlier full run of episode A took about 700 seconds and was billed about $8.90 at a price 1.8 times the standard one. The live run with the Standard tier asked for by name, and with independent steps running together, took 390 seconds and cost about $4.50.
+- **The Standard price tier and steps running side by side.** The earlier full run of episode A took about 700 seconds and cost about $8.20 as billed, at a price 1.8 times the standard one. The live run with the Standard tier asked for by name, and with independent steps running together, took 390 seconds and cost about $4.50.
 
 </details>
 
@@ -356,7 +356,7 @@ Three reference episodes, one run per row. "Found" is how many of the strategist
 **Cost note.** Costs are what was billed, not list price. The Google project used for these runs was charged about
 1.8 times the standard Gemini price, which matches Google's "Priority" tier (for example $7.20 / $36 per million
 tokens for Carbon against $4 / $20 standard). Episode C was checked against the bill; the Google share of the other
-rows is scaled by the same factor. At the standard tier the set-up of the last full runs would cost about $5.50 (A), $7.75 (B) and
+rows is scaled by the same factor. At the standard tier the set-up of the last full runs would cost about $5.40 (A), $7.75 (B) and
 $7.40 (C); at the Flex tier, about half of that again for the Gemini share. The code now asks for the Standard tier
 by name on every Gemini call, records the tier Google reports for each call and shows it with the review. One review
 has been run since that change (episode A, through the live site): Google reported Standard for all 140 Gemini
@@ -368,14 +368,14 @@ share would have given about $7.20.
 | Set-up | Found (strict–lenient) | Issues written | Cost | Time |
 |---|---|---|---|---|
 | Single prompt to a vision model (baseline) | 0–0 | – | $0.06 | – |
-| Models above, Gemini called directly, first ranking | 12–15 | – | about $8.90 | 701 s |
+| Models above, Gemini called directly, first ranking | 12–15 | – | about $8.20 | 701 s |
 | Same models, everything through OpenRouter | 10–10 | – | $6.35 | 1,258 s |
-| Hydrogen replaces Carbon for episode map and scene critic | 7–9 | – | about $6.10 | 504 s |
+| Hydrogen replaces Carbon for episode map and scene critic | 7–9 | – | about $6.50 | 504 s |
 | Models above, ranking that puts judgement notes before rule notes | 9–14 | 32 | as row 2 | as row 2 |
 | Scene critic and comparison on high reasoning, Claude Fable 5.2 as frame verifier | 9–14 | 33 | about $26.80 | 1,542 s |
 | Scene critic back on medium, comparison on high, Fable 5.2 as frame verifier | 9–15 | 36 | about $10.70 (estimated) | not measured |
-| Models above, plus a limit per kind of note | 9–14 | 32 | about $8.90 | about 700 s |
-| Last full run: verifier told about scenes and costume changes; repeated notes merged | 9–14 | 31 | about $8.90 | about 700 s |
+| Models above, plus a limit per kind of note | 9–14 | 32 | about $8.20 | about 700 s |
+| Last full run: verifier told about scenes and costume changes; repeated notes merged | 9–14 | 31 | about $8.20 | about 700 s |
 | **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **12–18** | **35** | **not run** | **not run** |
 | **The same set-up, run for real through the live site (12 December)** | **10–12** | **33** | **$4.46 logged at Standard prices, about $4.85 billed** | **390 s** |
 
@@ -390,7 +390,7 @@ re-selected one 13–19.
 |---|---|---|---|---|
 | Single prompt to a vision model (baseline) | 0–2 | – | $0.09 | – |
 | Models above, Gemini called directly, first ranking | 0–1 | 53 | about $13.10 | 952 s |
-| Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | about $6.30 | 682 s |
+| Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | about $6.70 | 682 s |
 | Models above, ranking that puts judgement notes before rule notes | 1–4 | 52 | as row 2 | as row 2 |
 | Last full run: models above, plus a limit per kind of note (not re-run with the scene change) | 1–4 | 45 | about $13.10 | about 950 s |
 | **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **1–4** | **37** | **not run** | **not run** |
@@ -428,8 +428,8 @@ What the experiments showed:
 
 - **Calling Gemini directly finds more.** Through OpenRouter there is no control over video frame rate or
   resolution, so the same models found fewer notes and took almost twice as long. It was cheaper as billed ($6.35
-  against about $8.90), but only because of the Google tier described in the cost note.
-- **The scene critic needs the stronger model.** Hydrogen in place of Carbon saved about 30–50% of the cost and lost
+  against about $8.20), but only because of the Google tier described in the cost note.
+- **The scene critic needs the stronger model.** Hydrogen in place of Carbon saved about 20–50% of the cost and lost
   4–5 notes per episode.
 - **High reasoning on the scene critic failed.** The model used its whole output allowance thinking; 16 of 22 calls
   returned nothing and the stage cost about $23 instead of about $3.
@@ -502,7 +502,7 @@ Open http://localhost:8000. With `R2_BUCKET` empty, uploads and results are kept
 | `GOOGLE_CONCURRENCY`, `OPENROUTER_CONCURRENCY` | a number; default 12 and 8 | model calls each provider gets at one time. Lower them for a key with a small rate limit; as Worker variables they reach the container too |
 
 With the current set-up, one review of the 87-second episode took 6 min 30 s and cost $4.46 at Standard prices
-(about $4.85 on the bill). The earlier full runs cost about $8.90 and 12 minutes for that episode and about $12.30
+(about $4.85 on the bill). The earlier full runs cost about $8.20 and 12 minutes for that episode and about $12.30
 and 13 minutes for a 156-second one, at a higher price tier (see the cost note under Experiments).
 
 ## Tests

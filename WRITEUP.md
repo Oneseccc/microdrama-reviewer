@@ -41,9 +41,9 @@ Share of the system's issues that matched a reference note: 34–51% on A, 3–1
 (for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
 this understates precision by an amount I could not measure.
 
-Cost and speed, as billed: about $8.90 and 12 minutes for the 87-second episode; about $12.30 and 13 minutes for the
-156-second one. Close to 90% of that is Gemini video input. The Google project was charged about 1.8 times the
-standard price, which matches Google's Priority tier; at the standard tier the same runs cost $5.47 and $7.36.
+Cost and speed, as billed: about $8.20 and 12 minutes for the 87-second episode; about $12.30 and 13 minutes for the
+156-second one. Between 75% and 90% of that is the Gemini calls. The Google project was charged about 1.8 times the
+standard price, which matches Google's Priority tier; at the standard tier the same runs cost $5.43 and $7.36.
 Since those runs the code asks for the Standard tier by name and shows the tier Google reports, the scene critic
 watches each scene once instead of twice (12–15% of the cost in the saved call logs), and stages that do not need
 each other run side by side. One review of episode A through the live site since then took 390 seconds instead of
