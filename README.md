@@ -408,8 +408,9 @@ What the experiments showed:
   was replayed on five saved runs, three with `principles` and two with `strategist`: C gains one and two strict
   matches, A loses three in both runs, B loses one lenient match; 26 strict matches in all against 29. It stays
   off. With every limit lifted the three `principles` runs show 43, 53 and 45 notes and find 13–19, 1–4 and 4–7:
-  one more match per episode at most, for 8 to 16 more notes. The reference notes that are missed were never
-  proposed by any check, so the limits are not the place to gain them.
+  one more match per episode at most, for 8 to 16 more notes. The reference notes that are missed were either
+  never proposed by any check or rejected by the verifier or the filter (which of the two has not been measured),
+  so the limits are not the place to gain them.
 - **Not measured: speed.** Running stages side by side and allowing 12 Gemini and 8 OpenRouter calls at a time
   (6 and 4 before) changes no answer, which the replay confirms, but how much time it saves needs a paid review.
   A provider that answers "too many requests" holds all calls to it for 4 to 32 seconds instead of failing.
