@@ -1,4 +1,4 @@
-"""Stage registry: the one place that fixes the order of the pipeline."""
+"""Stage registry: the one place that fixes the order of the pipeline and what each stage waits for."""
 
 
 def install() -> None:
@@ -25,3 +25,14 @@ def install() -> None:
         ("defects", defect_stage), ("lipsync", lipsync_stage), ("verify", verify_stage),
         ("finalize", finalize_stage),
     ]
+    # What each stage reads from the shared context decides what it waits for. Stages with the same needs run
+    # side by side; their notes are put back in the order above, so the result is the same as running in a row.
+    pipeline.AFTER.clear()
+    pipeline.AFTER.update(
+        speech=(), keyframes=(), defects=(),
+        audio=("speech",),
+        episode_map=("speech", "keyframes"),
+        factsheets=("episode_map",), first_viewer=("episode_map",),
+        editing_rules=("factsheets",), scene_critic=("factsheets",), consistency=("factsheets",),
+        lipsync=("factsheets",),
+    )

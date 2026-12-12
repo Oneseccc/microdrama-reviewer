@@ -7,9 +7,9 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.config import PRICES
+from app.config import PRICES, RATE_LIMIT_WAITS
 from app.context import CostLedger
-from app.llm.base import LLM, LLMError, VideoRef
+from app.llm.base import LLM, Hold, LLMError, VideoRef
 from app.llm.cache import DiskCache, cache_key, file_digest
 from app.llm.openrouter import image_bytes
 
@@ -40,6 +40,12 @@ def output_allowance(effort: str) -> int:
     return 32768 if effort == "high" else 16000
 
 
+def tier_refused(code: int, message: str) -> bool:
+    """Whether a call was turned down because of the price tier it named, not because of its content."""
+    text = message.lower().replace("_", "").replace(" ", "")
+    return code == 400 and "servicetier" in text
+
+
 def classify(code: int) -> str:
     """retry: transient; fallback: this account cannot serve the call (billing, quota, permission); fatal: bad request."""
     if code in (402, 403):
@@ -58,6 +64,8 @@ class GoogleLLM(LLM):
         self.ledger, self.cache = ledger, cache
         self._client = genai.Client(api_key=api_key)
         self._sem = asyncio.Semaphore(concurrency)
+        self._hold = Hold(RATE_LIMIT_WAITS)
+        self._name_tier = True  # switched off for the rest of the review if the account refuses a named tier
         self._uploads: dict[Path, object] = {}
         self._upload_lock = asyncio.Lock()
         self._digests: dict[Path, str] = {}
@@ -130,26 +138,38 @@ class GoogleLLM(LLM):
         if audio is not None:
             parts.append(types.Part.from_bytes(data=Path(audio).read_bytes(), mime_type="audio/wav"))
         parts.append(types.Part(text=prompt))
-        config = types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=schema,
-            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
-            thinking_config=types.ThinkingConfig(thinking_level=effort.upper()),
-            max_output_tokens=output_allowance(effort),
-            # Asked for by name so a call is never billed at the Priority rate (1.8 times Standard).
-            service_tier=types.ServiceTier.STANDARD,
-        )
+        def settings(name_tier: bool):
+            return types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=schema,
+                media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
+                thinking_config=types.ThinkingConfig(thinking_level=effort.upper()),
+                max_output_tokens=output_allowance(effort),
+                # Asked for by name so a call is never billed at the Priority rate (1.8 times Standard).
+                service_tier=types.ServiceTier.STANDARD if name_tier else None,
+            )
+
         model_id = google_model_id(model)
         async with self._sem:
             last = "request failed"
-            for attempt in range(3):
+            attempt = refusals = 0
+            while attempt < 3:
+                await self._hold.wait()
                 started = time.monotonic()
                 try:
                     resp = await self._client.aio.models.generate_content(
-                        model=model_id, contents=[types.Content(role="user", parts=parts)], config=config)
+                        model=model_id, contents=[types.Content(role="user", parts=parts)],
+                        config=settings(self._name_tier))
                 except errors.APIError as exc:
                     code = getattr(exc, "code", 0) or 0
-                    last = f"Google {code}: {str(getattr(exc, 'message', exc))[:200]}"
+                    message = str(getattr(exc, "message", exc))
+                    last = f"Google {code}: {message[:200]}"
+                    if self._name_tier and tier_refused(code, message):
+                        self._name_tier = False  # the same call without the tier; the account's default applies
+                        continue
+                    if code == 429 and self._hold.refused(refusals):
+                        refusals += 1  # waited for in _hold.wait(); does not use up an attempt
+                        continue
                     kind = classify(code)
                     if kind != "retry":
                         raise LLMError(last, retryable=kind == "fallback") from exc
@@ -171,9 +191,11 @@ class GoogleLLM(LLM):
                         last = f"model output did not match the schema: {str(exc)[:160]}"
                         if attempt >= 1:
                             raise LLMError(last, retryable=False) from exc
+                        attempt += 1
                         continue
                     self.cache.put(key, result.model_dump_json())
                     return result
-                if attempt < 2:
-                    await asyncio.sleep((2 ** attempt) + random.random())
+                attempt += 1
+                if attempt < 3:
+                    await asyncio.sleep((2 ** (attempt - 1)) + random.random())
             raise LLMError(last, retryable=True)

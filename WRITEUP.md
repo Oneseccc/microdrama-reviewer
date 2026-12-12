@@ -17,6 +17,8 @@ pass, and it invents timecodes. I split the job into stages that each do one of 
   This is the main guard against false positives.
 - **Timecodes come from evidence.** Each issue's time is computed from the shot, dialogue line or frame it was
   confirmed on, never from model text.
+- **One note per remark.** The same sentence from the same check on several shots is one note that lists every
+  timecode, so a list is not the same remark five times.
 - **A measured harness.** Issues are matched to the strategists' notes by a judge model voting three times, then
   assigned one-to-one. I report a strict match (same problem) and a lenient one (same moment and same concern).
 
@@ -26,25 +28,31 @@ Three episodes, one run each, so these are indications and not stable rates.
 
 | Episode | Reference notes | Single prompt (baseline) | This system, strict–lenient | Issues written | Median timecode error |
 |---|---|---|---|---|---|
-| A, 87 s | 38 | 0 found | 9–14 found (24–37%) | 31 | 0.8 s |
-| B, 166 s | 14 | 0–2 found | 1–4 found (7–29%) | 45 | 1.6 s |
-| C, 156 s | 16 | not run | 2–5 found (12–31%) | 36 | 0.9 s |
+| A, 87 s | 38 | 0 found | 12–18 found (32–47%) | 35 | 1.3 s |
+| B, 166 s | 14 | 0–2 found | 1–4 found (7–29%) | 37 | 1.6 s |
+| C, 156 s | 16 | not run | 2–5 found (12–31%) | 31 | 0.9 s |
 
-Share of the system's issues that matched a reference note: 29–45% on A, 2–9% on B, 6–14% on C. Some unmatched issues are real
+These are the notes the current rules select from the last full runs, computed from the saved model answers without
+new model calls (README, "Experiments"). The last full runs themselves, with two scene-critic passes and the older
+selection, found 9–14, 1–4 and 2–5 with 31, 45 and 36 issues.
+
+Share of the system's issues that matched a reference note: 34–51% on A, 3–11% on B, 6–16% on C. Some unmatched issues are real
 (for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
 this understates precision by an amount I could not measure.
 
 Cost and speed, as billed: about $8.90 and 12 minutes for the 87-second episode; about $12.30 and 13 minutes for the
 156-second one. Close to 90% of that is Gemini video input. The Google project was charged about 1.8 times the
-standard price, which matches Google's Priority tier; at the standard tier the same runs cost $5.47 and $7.36, and
-the code does not yet request a tier.
+standard price, which matches Google's Priority tier; at the standard tier the same runs cost $5.47 and $7.36.
+Since those runs the code asks for the Standard tier by name and shows the tier Google reports, the scene critic
+watches each scene once instead of twice (12–15% of the cost in the saved call logs), and stages that do not need
+each other run side by side. None of that has been timed or billed yet: it needs one paid review.
 
 ## What worked and what did not
 
 - **Worked:** story and clarity notes ("a line mentions something never shown", "unclear who this is"), garbled
   text, clothing changes, timecodes.
 - **Weak:** episode B's notes are mostly about voice and acting (too flat, too robotic, not loud enough). The system
-  found few of these. It also writes about three times as many notes as the strategist did on B.
+  found few of these. It also writes more than twice as many notes as the strategist did on B.
 - **Unmeasured:** lip-sync and glitch checks each produced one verified flag on episode C, but no reference note
   covers them. The distorted-hand check had no catch on the test episodes.
 - **Tried and rejected:**
@@ -58,6 +66,6 @@ the code does not yet request a tier.
 
 1. Test on more episodes; three is too few to tune on.
 2. Improve voice and delivery review, which is where most missed notes on B are.
-3. Cut cost and time: request the standard or Flex pricing tier explicitly (1.8 to 3.6 times cheaper for the Gemini
-   share), fewer fact-sheet calls, and a cheaper mode already present in the code.
+3. Run one paid review to confirm the price tier and time the side-by-side stages; then try the Flex tier (half
+   the Standard price, slower), fewer fact-sheet calls, and a cheaper mode already present in the code.
 4. Ask how a real issue that the strategist did not note is scored, and set the note limits accordingly.

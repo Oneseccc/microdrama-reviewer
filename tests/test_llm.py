@@ -161,3 +161,81 @@ def test_google_billing_errors_fall_back_without_retrying():
     assert classify(402) == "fallback" and classify(403) == "fallback"
     assert classify(429) == "retry" and classify(503) == "retry"
     assert classify(400) == "fatal"
+
+
+async def test_hold_makes_every_call_wait_and_gives_up_after_its_last_wait(monkeypatch):
+    import app.llm.base as base
+    monkeypatch.setattr(base.random, "random", lambda: 0.0)
+    hold = base.Hold((0.03, 0.03))
+    assert hold.refused(0) and hold.refused(1)
+    started = base.time.monotonic()
+    await hold.wait()
+    assert base.time.monotonic() - started >= 0.02
+    # a call refused after every wait means the key has no quota: nothing is held from then on
+    assert not hold.refused(2) and hold.gave_up and not hold.refused(0)
+
+
+async def test_openrouter_waits_out_rate_limits_without_using_up_attempts(tmp_path, monkeypatch):
+    import app.llm.openrouter as module
+    monkeypatch.setattr(module, "RATE_LIMIT_WAITS", (0.0, 0.0, 0.0, 0.0))
+    monkeypatch.setattr(module.random, "random", lambda: 0.0)
+    n = {"c": 0}
+
+    def handler(req):
+        n["c"] += 1
+        return httpx.Response(429, json={}) if n["c"] <= 4 else httpx.Response(200, json=OK)
+
+    llm = OpenRouterLLM(CostLedger(), DiskCache(tmp_path), "k", tmp_path, transport=httpx.MockTransport(handler))
+    assert (await llm.ask(model="m", prompt="p", schema=R, stage="s")).ok and n["c"] == 5
+
+
+def _google(tmp_path, monkeypatch, answers):
+    """A Google client whose calls are answered from `answers` (an exception is raised, anything else returned)."""
+    from types import SimpleNamespace
+
+    import app.llm.google as module
+    monkeypatch.setattr(module, "RATE_LIMIT_WAITS", (0.0, 0.0, 0.0, 0.0))
+    monkeypatch.setattr(module.random, "random", lambda: 0.0)
+    g = module.GoogleLLM(CostLedger(), DiskCache(tmp_path), "k")
+    sent = []
+
+    async def generate_content(*, model, contents, config):
+        sent.append(config)
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(g._client.aio.models, "generate_content", generate_content)
+    ok = SimpleNamespace(text='{"ok": true}', candidates=[], usage_metadata=SimpleNamespace(
+        prompt_token_count=10, candidates_token_count=5, thoughts_token_count=0, service_tier="STANDARD"))
+    return g, sent, ok
+
+
+async def test_google_asks_for_the_standard_tier_and_drops_it_if_the_account_refuses_it(tmp_path, monkeypatch):
+    from google.genai import errors, types
+
+    refused = errors.APIError(400, {"error": {"message": "Invalid value at 'service_tier'", "status": "INVALID_ARGUMENT"}})
+    answers = [refused]
+    g, sent, ok = _google(tmp_path, monkeypatch, answers)
+    answers += [ok, ok]
+    assert (await g.ask(model="google/gemini-4-hydrogen", prompt="p", schema=R, stage="s")).ok
+    assert [c.service_tier for c in sent] == [types.ServiceTier.STANDARD, None]
+    assert (await g.ask(model="google/gemini-4-hydrogen", prompt="q", schema=R, stage="s")).ok
+    assert sent[2].service_tier is None  # not asked again in this review
+    assert g.ledger.tiers() == {"standard": 2}
+
+
+async def test_google_waits_out_rate_limits_and_a_bad_request_is_not_retried(tmp_path, monkeypatch):
+    from google.genai import errors
+
+    limited = errors.APIError(429, {"error": {"message": "Too many requests", "status": "RESOURCE_EXHAUSTED"}})
+    answers = [limited] * 4
+    g, sent, ok = _google(tmp_path, monkeypatch, answers)
+    answers.append(ok)
+    assert (await g.ask(model="google/gemini-4-hydrogen", prompt="p", schema=R, stage="s")).ok and len(sent) == 5
+    bad = errors.APIError(400, {"error": {"message": "Unsupported media", "status": "INVALID_ARGUMENT"}})
+    answers[:] = [bad, ok]
+    with pytest.raises(LLMError) as e:
+        await g.ask(model="google/gemini-4-hydrogen", prompt="r", schema=R, stage="s")
+    assert not e.value.retryable and len(sent) == 6

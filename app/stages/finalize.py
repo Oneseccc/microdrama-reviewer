@@ -1,5 +1,6 @@
 """Turns confirmed candidates into the final issue list: filter, merge, severity, timecode, wording."""
 import asyncio
+import re
 from typing import Literal
 
 from pydantic import BaseModel
@@ -63,8 +64,8 @@ def dedupe(cands: list[Candidate]) -> list[Candidate]:
     pairs: dict[tuple, int] = {}  # (character, earlier shot, later shot) -> position in out
     out: list[Candidate] = []
     for c in sorted(kept, key=lambda c: c.shot):
-        if c.source.startswith("text:"):
-            if c.claim.strip().lower() in seen_text:  # the same garbled text held across a cut is one issue
+        if c.source.startswith("text:") and not config.FOLD_REPEATS:
+            if c.claim.strip().lower() in seen_text:  # without folding, the same garbled text is still one issue
                 continue
             seen_text.add(c.claim.strip().lower())
         if c.source.startswith("look:"):
@@ -92,6 +93,68 @@ def editorial_cap(n_shots: int, divisor: float = 2.0) -> int:
     return max(8, min(40, round(n_shots / divisor)))
 
 
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_WORD = re.compile(r"[a-z]+")
+_COMMON = frozenset(
+    "the and that this with from into have has had was were are been being but not its his her she him they them "
+    "their who what which while when then than there here also only just very much more most can could should would "
+    "does did will shot shots scene line frame".split())
+_ENDINGS = ("ing", "ed", "es", "s")
+
+
+def remark_key(c: Candidate) -> tuple[str, str]:
+    """Two notes are the same remark when the same check wrote the same sentence, apart from the numbers in it."""
+    return c.source, _NUMBER.sub("#", c.claim.strip().lower())
+
+
+def fold_repeats(cands: list[Candidate]) -> tuple[list[Candidate], dict[str, list[Candidate]]]:
+    """One note per remark. Returns the first note of each remark and, by its id, the later places it also holds."""
+    first: dict[tuple[str, str], Candidate] = {}
+    later: dict[str, list[Candidate]] = {}
+    for c in cands:
+        key = remark_key(c)
+        if key in first:
+            later.setdefault(first[key].id, []).append(c)
+        else:
+            first[key] = c
+    return list(first.values()), later
+
+
+def content_words(text: str) -> set[str]:
+    out = set()
+    for w in _WORD.findall(text.lower()):
+        if len(w) < 3 or w in _COMMON:
+            continue
+        for ending in _ENDINGS:
+            if w.endswith(ending) and len(w) - len(ending) >= 3:
+                w = w[:-len(ending)]
+                break
+        out.add(w)
+    return out
+
+
+def same_words(a: Candidate, b: Candidate) -> bool:
+    """Whether two notes describe one thing in mostly the same words."""
+    wa, wb = content_words(a.claim), content_words(b.claim)
+    shared = len(wa & wb)
+    return shared >= config.SAME_NOTE_SHARED_WORDS and shared >= config.SAME_NOTE_OVERLAP * min(len(wa), len(wb))
+
+
+def drop_restated(cands: list[Candidate]) -> list[Candidate]:
+    """Two checks sometimes describe one fault on one shot. The note from the check built for it stays."""
+    def weight(c: Candidate) -> int:
+        if c.lane != "editorial":
+            return 0  # a measured or frame-checked note
+        return 2 if c.source.startswith("rule:") else 1
+
+    out: list[Candidate] = []
+    for c in sorted(cands, key=lambda c: (c.shot, weight(c))):  # stable: equal notes keep their order
+        if any(k.shot == c.shot and k.source != c.source and same_words(k, c) for k in out):
+            continue
+        out.append(c)
+    return out
+
+
 FILTER_PROMPT = """{principles}
 
 A tool proposed this note about one moment of a short drama cut:
@@ -108,10 +171,16 @@ Category: {category}
 Note: {claim}"""
 
 
+_ABBREVIATIONS = frozenset("mr mrs ms dr st jr sr vs no etc".split())
+
+
 def _first_sentence(text: str) -> str:
     text = text.strip()
     for i, ch in enumerate(text):
         if ch in ".!?" and (i + 1 == len(text) or text[i + 1] == " "):
+            before = text[:i].rsplit(" ", 1)[-1].strip("\"'(").lower()
+            if ch == "." and (before in _ABBREVIATIONS or len(before) == 1):
+                continue  # "St. Agnes", "Dr. Vale", "J. Smith": not the end of the sentence
             return text[:i + 1]
     return text
 
@@ -136,6 +205,11 @@ async def finalize_stage(ctx, llm) -> None:
 
     flags = await asyncio.gather(*(keep(c) for c in confirmed))
     survivors = dedupe([c for c, ok in zip(confirmed, flags) if ok])
+    if config.DROP_RESTATED:
+        survivors = drop_restated(survivors)
+    later: dict[str, list[Candidate]] = {}
+    if config.FOLD_REPEATS:
+        survivors, later = fold_repeats(survivors)
 
     def rank(c: Candidate) -> tuple:
         # Judgement notes (viewer, critic, story) come before mechanical rule notes: a strategist writes the former.
@@ -156,7 +230,14 @@ async def finalize_stage(ctx, llm) -> None:
     editorial = limited(
         [c for c in survivors if c.lane == "editorial"],
         lambda c: config.MAX_NOTES_PER_RULE if c.source.startswith("rule:") else config.MAX_NOTES_PER_KIND)
-    editorial = editorial[:editorial_cap(len(ctx.shots), config.EDITORIAL_CAP_DIVISOR)]
+    cap = editorial_cap(len(ctx.shots), config.EDITORIAL_CAP_DIVISOR)
+    if config.RULES_OUTSIDE_CAP:
+        # The cap bounds the judgement notes. Rule notes are already bounded per rule, so they no longer
+        # lose their place to the cap when an episode has many judgement notes.
+        editorial = ([c for c in editorial if not c.source.startswith("rule:")][:cap]
+                     + [c for c in editorial if c.source.startswith("rule:")])
+    else:
+        editorial = editorial[:cap]
     # Distorted faces, hands and objects and character changes are never limited: the brief asks for every one.
     brief = limited(
         [c for c in survivors if c.lane != "editorial"],
@@ -176,10 +257,15 @@ async def finalize_stage(ctx, llm) -> None:
     texts = await asyncio.gather(*(word(c) for c in chosen))
     evidence_dir = ctx.job_dir / "evidence"
     issues = []
+    def at(c: Candidate) -> float:
+        return round(timecode_for(c, ctx.verdicts[c.id], ctx.shots, ctx.lines), 2)
+
     for c, text in zip(chosen, texts):
         files = sorted(p.name for p in evidence_dir.glob(f"{c.id}_*.jpg")) if evidence_dir.exists() else []
-        issues.append(Issue(timecode=round(timecode_for(c, ctx.verdicts[c.id], ctx.shots, ctx.lines), 2),
-                            category=c.category, description=text, severity=severity_for(c), shot=c.shot,
-                            evidence=files))
+        timecode = at(c)
+        also = sorted({at(o) for o in later.get(c.id, [])} - {timecode})
+        issues.append(Issue(timecode=timecode, category=c.category, description=text, severity=severity_for(c),
+                            shot=c.shot, evidence=files, also_at=also[:config.MAX_ALSO_AT]))
     ctx.issues = sorted(issues, key=lambda i: i.timecode)
     ctx.extra["emitted"] = {c.id for c in chosen}
+    ctx.extra["folded"] = {o.id: c.id for c in chosen for o in later.get(c.id, [])}

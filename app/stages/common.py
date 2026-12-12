@@ -15,9 +15,10 @@ def effort(ctx: ReviewContext, step: str) -> str:
 
 
 def next_id(ctx: ReviewContext, prefix: str) -> str:
-    n = ctx.extra.get("_seq", 0) + 1
-    ctx.extra["_seq"] = n
-    return f"{prefix}-{n}"
+    """Numbered per prefix, so an id does not depend on what another stage did at the same time."""
+    seq = ctx.extra.setdefault("_seq", {})
+    seq[prefix] = seq.get(prefix, 0) + 1
+    return f"{prefix}-{seq[prefix]}"
 
 
 def tc(t: float) -> str:

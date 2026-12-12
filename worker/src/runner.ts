@@ -70,6 +70,8 @@ export class ReviewRunner extends DurableObject<Env> {
           BACKEND: env.BACKEND,
           DEFECT_STRATEGY: env.DEFECT_STRATEGY,
           LIPSYNC_STRATEGY: env.LIPSYNC_STRATEGY,
+          ...(env.GOOGLE_CONCURRENCY ? { GOOGLE_CONCURRENCY: env.GOOGLE_CONCURRENCY } : {}),
+          ...(env.OPENROUTER_CONCURRENCY ? { OPENROUTER_CONCURRENCY: env.OPENROUTER_CONCURRENCY } : {}),
           WORK_DIR: "/tmp/work",
         },
       } as any);

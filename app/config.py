@@ -38,7 +38,7 @@ HAIKU = "anthropic/claude-haiku-5.5"
 
 MODES: dict[str, ModeConfig] = {
     "best": ModeConfig(
-        map_model=CARBON, sheet_model=HYDROGEN, critic_model=CARBON, critic_runs=2,
+        map_model=CARBON, sheet_model=HYDROGEN, critic_model=CARBON, critic_runs=1,
         viewer_model=HYDROGEN, propose_model=HYDROGEN, verify_model=OPUS,
         av_verify_model=NEON, filter_model=HAIKU, first_viewer=True,
     ),
@@ -95,8 +95,19 @@ def settings_valid(s: Settings) -> bool:
         return False
     return True
 
+# Calls each provider gets at one time. Stages run side by side, so this is what bounds the load on a key.
+GOOGLE_CONCURRENCY = 12
+OPENROUTER_CONCURRENCY = 8
+RATE_LIMIT_WAITS = (4.0, 8.0, 16.0, 32.0)  # seconds to hold every call to a provider after it says "too many"
+
 REVIEWER_FILTER = True
 EDITORIAL_CAP_DIVISOR = 2.0
+RULES_OUTSIDE_CAP = True  # the cap bounds judgement notes; rule notes are bounded per rule instead
+FOLD_REPEATS = True  # the same remark at several places is one note that lists every place
+MAX_ALSO_AT = 8  # extra timecodes one note may carry
+DROP_RESTATED = True  # one fault on one shot described by two checks in the same words is one note
+SAME_NOTE_SHARED_WORDS = 5
+SAME_NOTE_OVERLAP = 0.5
 MAX_NOTES_PER_RULE = 2
 MAX_NOTES_PER_KIND = 4  # editorial notes of one kind (framing, logic, ...) per episode
 MAX_REPEATS_PER_CHECK = 3  # repeats of one measured check (garbled text, volume jump, ...) per episode

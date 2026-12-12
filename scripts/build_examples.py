@@ -11,10 +11,12 @@ writes belongs in the repository.
 The manifest is a JSON list, one entry per episode:
 
     {"id": "a", "label": "Episode A", "run": "eval/out/<arm>/r0/<cut>", "cost_usd": 8.9, "seconds": 701,
-     "run_note": "optional sentence shown with the results"}
+     "result": "result.current.json", "run_note": "optional sentence shown with the results"}
 
-`run` is a folder written by eval/run.py (result.json, proxy.mp4, evidence/). Cost and time are given by hand
-because a re-scored run answers from the cache and reports neither.
+`run` is a folder written by eval/run.py (result.json, proxy.mp4, evidence/). `result` names the result file
+in it: result.json as the run wrote it (the default), or result.current.json, the same run's findings selected
+again by the current rules (eval/reselect.py). Cost and time are given by hand because a re-scored run answers
+from the cache and reports neither.
 """
 import argparse
 import json
@@ -46,14 +48,14 @@ def counts(score: dict) -> dict:
 
 def build(entry: dict, storage, tmp: Path) -> dict:
     run = Path(entry["run"])
-    result = json.loads((run / "result.json").read_text(encoding="utf-8"))
+    result = json.loads((run / entry.get("result", "result.json")).read_text(encoding="utf-8"))
     id = entry["id"]
     video = tmp / f"{id}.mp4"
     web_video(run / "proxy.mp4", video)
     duration = probe(video).duration
     storage.put_file(f"examples/{id}/video.mp4", video, "video/mp4")
-    issues = [{k: i[k] for k in ("timecode", "category", "description", "severity", "shot", "evidence")}
-              for i in result["issues"]]
+    issues = [dict({k: i[k] for k in ("timecode", "category", "description", "severity", "shot", "evidence")},
+                   also_at=i.get("also_at", [])) for i in result["issues"]]
     for name in sorted({name for i in issues for name in i["evidence"]}):
         storage.put_file(f"examples/{id}/evidence/{name}", run / "evidence" / name, "image/jpeg")
     strict, lenient = counts(result["score"]), counts(result["score_lenient"])

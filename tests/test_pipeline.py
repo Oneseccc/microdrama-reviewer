@@ -55,3 +55,98 @@ async def test_review_reports_seconds_per_stage(synthetic_video, tmp_path, monke
     r = await run_review(synthetic_video, tmp_path, "best", Settings(), FakeLLM({}))
     assert set(r.seconds_by_stage) == {"ingest", "slow"}
     assert r.seconds_by_stage["slow"] >= 0.03 and r.seconds_by_stage["ingest"] > 0
+
+
+def _stage(log, name, wait=0.0, adds=(), fail=False):
+    """A stage that records when it starts and ends, and can add candidates or fail."""
+    import asyncio
+
+    from tests.helpers import cand
+
+    async def stage(ctx, llm):
+        log.append(("start", name))
+        if wait:
+            await asyncio.sleep(wait)
+        for id in adds:
+            ctx.candidates.append(cand(id))
+        log.append(("end", name))
+        if fail:
+            raise LLMError("boom")
+    return stage
+
+
+async def test_stages_that_do_not_need_each_other_run_side_by_side(synthetic_video, tmp_path):
+    from app.pipeline import run_stages
+    from tests.helpers import make_ctx
+
+    log = []
+    ctx = make_ctx(synthetic_video, tmp_path)
+    stages = [("a", _stage(log, "a", 0.05, adds=["a1", "a2"])), ("b", _stage(log, "b", 0.01, adds=["b1"])),
+              ("c", _stage(log, "c", adds=["c1"])), ("last", _stage(log, "last"))]
+    seen = []
+    took = await run_stages(ctx, FakeLLM({}), stages, {"a": (), "b": (), "c": ("b",)},
+                            report=lambda: seen.append(dict(ctx.extra["stages"])))
+    # a and b start together; c waits for b only, so it ends before a; "last" is not listed and waits for all
+    assert log[:2] == [("start", "a"), ("start", "b")]
+    assert log.index(("end", "c")) < log.index(("end", "a")) < log.index(("start", "last"))
+    assert list(took) == ["a", "b", "c", "last"] and took["a"] >= 0.04
+    assert any(s["a"] == "running" and s["b"] == "running" for s in seen)
+    assert seen[-1] == {"a": "done", "b": "done", "c": "done", "last": "done"}
+    # the notes are in registry order although b and c wrote theirs first
+    assert [c.id for c in ctx.candidates] == ["a1", "a2", "b1", "c1"]
+
+
+async def test_a_stage_still_runs_when_the_stage_it_needs_failed(synthetic_video, tmp_path):
+    from app.pipeline import run_stages
+    from tests.helpers import make_ctx
+
+    log = []
+    ctx = make_ctx(synthetic_video, tmp_path)
+    await run_stages(ctx, FakeLLM({}), [("a", _stage(log, "a", fail=True)), ("b", _stage(log, "b"))], {"b": ("a",)})
+    assert ctx.extra["stages"] == {"a": "failed", "b": "done"} and ctx.warnings == ["a: boom"]
+    assert ("end", "b") in log
+
+
+def test_a_stage_waits_only_for_listed_stages_registered_before_it():
+    from app.pipeline import needs
+    order = ["a", "b", "c"]
+    assert needs("c", order, {}) == ["a", "b"]
+    assert needs("c", order, {"c": ("a",)}) == ["a"]
+    assert needs("a", order, {"a": ("c", "missing")}) == []
+
+
+def test_the_real_registry_runs_the_independent_stages_together():
+    from app import stages
+    from app.pipeline import needs
+    stages.install()
+    order = [name for name, _ in pipeline.STAGES]
+    wait = {name: set(needs(name, order, pipeline.AFTER)) for name in order}
+    assert wait["speech"] == wait["keyframes"] == wait["defects"] == set()
+    assert wait["factsheets"] == wait["first_viewer"] == {"episode_map"}
+    assert wait["scene_critic"] == wait["consistency"] == wait["lipsync"] == wait["editing_rules"] == {"factsheets"}
+    assert wait["verify"] == set(order[:order.index("verify")]) and wait["finalize"] == set(order[:-1])
+    assert set(pipeline.AFTER) <= set(order)
+
+
+def test_ids_are_numbered_per_kind_and_a_plain_list_is_accepted(synthetic_video, tmp_path):
+    from app.context import Candidates
+    from app.stages.common import next_id
+    from tests.helpers import cand, make_ctx
+    ctx = make_ctx(synthetic_video, tmp_path)
+    assert [next_id(ctx, "look"), next_id(ctx, "critic"), next_id(ctx, "look")] == ["look-1", "critic-1", "look-2"]
+    ctx.candidates = [cand("x")]
+    ctx.candidates += [cand("y")]
+    assert isinstance(ctx.candidates, Candidates) and [c.id for c in ctx.candidates] == ["x", "y"]
+
+
+async def test_review_reports_stage_states_and_price_tiers(synthetic_video, tmp_path, monkeypatch):
+    async def paid(ctx, llm):
+        ctx.ledger.add("s", "m", "google", 0.1, 1, 1, 1.0, tier="standard")
+        ctx.ledger.add("s", "m", "google", 0.1, 1, 1, 1.0, tier="standard")
+        ctx.ledger.add("s", "m", "openrouter", 0.1, 1, 1, 1.0)
+
+    monkeypatch.setattr(pipeline, "STAGES", [("paid", paid)])
+    seen = []
+    r = await run_review(synthetic_video, tmp_path, "best", Settings(), FakeLLM({}), on_stages=seen.append)
+    assert r.price_tiers == {"standard": 2}
+    assert seen == [{"paid": "running"}, {"paid": "done"}]

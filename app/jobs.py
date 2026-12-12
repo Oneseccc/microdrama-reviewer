@@ -25,6 +25,7 @@ class Job(BaseModel):
     id: str
     status: Literal["queued", "running", "done", "failed"]
     stage: str = ""
+    stages: dict[str, str] = {}  # every pipeline stage: waiting, running, done or failed
     progress: float = 0.0
     heartbeat: float
     review: Review | None = None
@@ -93,6 +94,9 @@ class JobRunner:
         def progress(stage: str, frac: float) -> None:
             job.stage, job.progress = stage, frac
 
+        def on_stages(stages: dict[str, str]) -> None:
+            job.stages = stages
+
         heart = asyncio.create_task(beat())
         ledger = CostLedger()
         try:
@@ -114,7 +118,8 @@ class JobRunner:
             llm = make_llm(ledger, settings, work, keys=keys) if own_keys else make_llm(ledger, settings, work)
             review = await run_review(src, work, mode if mode in config.MODES else config.DEFAULT_MODE, settings, llm,
                                       progress=progress, ledger=ledger,
-                                      max_duration=config.MAX_UPLOAD_DURATION_S, efforts=efforts)
+                                      max_duration=config.MAX_UPLOAD_DURATION_S, efforts=efforts,
+                                      on_stages=on_stages)
             job.stage = "saving"
             await asyncio.to_thread(self.storage.put_file, f"jobs/{id}/proxy.mp4", work / "proxy.mp4", "video/mp4")
             for p in sorted((work / "evidence").glob("*.jpg")) if (work / "evidence").exists() else []:

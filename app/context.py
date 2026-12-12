@@ -1,5 +1,6 @@
 """State shared by all stages of one review, and the cost ledger."""
 from collections import defaultdict
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -33,6 +34,46 @@ class CostLedger:
     def by_backend(self) -> dict[str, float]:
         return self._by("backend")
 
+    def tiers(self) -> dict[str, int]:
+        """How many calls each reported price tier served. Calls whose provider reports no tier are left out."""
+        out: dict[str, int] = defaultdict(int)
+        for e in self.entries:
+            if e["tier"]:
+                out[e["tier"]] += 1
+        return dict(out)
+
+
+# The stage whose code is running. Stages that do not depend on each other run side by side, so this is set
+# per task by the pipeline and read wherever the result must not depend on which of them finished first.
+STAGE: ContextVar[str] = ContextVar("stage", default="")
+
+
+class Candidates(list):
+    """The proposed notes of a review. Remembers which stage proposed each, so the list can be put back in
+    registry order after stages ran side by side."""
+
+    def __init__(self, items=()) -> None:
+        super().__init__()
+        self.origin: dict[str, str] = {}
+        self.extend(items)
+
+    def append(self, c: Candidate) -> None:
+        self.origin.setdefault(c.id, STAGE.get())
+        super().append(c)
+
+    def extend(self, items) -> None:
+        for c in items:
+            self.append(c)
+
+    def __iadd__(self, items):
+        self.extend(items)
+        return self
+
+    def in_order(self, stages: list[str]) -> None:
+        """Sorts by proposing stage, in the given order; each stage's own notes keep the order it wrote them in."""
+        place = {name: n for n, name in enumerate(stages)}
+        self.sort(key=lambda c: place.get(self.origin.get(c.id, ""), len(place)))
+
 
 def _noop(stage: str, frac: float) -> None:
     return None
@@ -55,10 +96,15 @@ class ReviewContext:
     cast: list[CastMember] = field(default_factory=list)
     scenes: list[Scene] = field(default_factory=list)
     factsheets: dict[int, FactSheet] = field(default_factory=dict)
-    candidates: list[Candidate] = field(default_factory=list)
+    candidates: Candidates = field(default_factory=Candidates)
     verdicts: dict[str, Verdict] = field(default_factory=dict)
     issues: list[Issue] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     ledger: CostLedger = field(default_factory=CostLedger)
     progress: Callable[[str, float], None] = _noop
     extra: dict = field(default_factory=dict)  # per-stage scratch (e.g. frame-label times)
+
+    def __setattr__(self, name: str, value) -> None:
+        if name == "candidates" and not isinstance(value, Candidates):
+            value = Candidates(value)  # a stage or a test may assign a plain list
+        super().__setattr__(name, value)

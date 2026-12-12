@@ -5,7 +5,8 @@ import pytest
 from app.llm.base import LLMError
 from app.llm.fakes import FakeLLM
 from app.schemas import Shot
-from app.stages.finalize import Keep, Sentence, dedupe, editorial_cap, finalize_stage, severity_for, timecode_for
+from app.stages.finalize import (Keep, Sentence, dedupe, drop_restated, editorial_cap, finalize_stage, fold_repeats,
+                                 remark_key, severity_for, timecode_for)
 from app.stages.keyframes import keyframes_stage
 from app.stages.verify import VerifyOut, evidence_images, verify_stage
 from tests.helpers import cand, make_ctx, verdict
@@ -83,11 +84,12 @@ class KeepAll(FakeLLM):
 async def test_brief_findings_uncapped_editorial_capped(ctx3):
     cats = ["Editing", "Story", "Performance", "Continuity", "Audio"]
     for i in range(30):
-        ctx3.candidates.append(cand(f"e{i}", shot=i % 3, category=cats[i % 5], source=f"rule:x{i}", verify_on="none"))
+        ctx3.candidates.append(cand(f"e{i}", shot=i % 3, category=cats[i % 5], source=f"critic:k{i}", verify_on="none"))
     kinds = ["hand", "face", "body", "glitch"]
     for i in range(12):
         ctx3.candidates.append(cand(f"d{i}", lane="defect", shot=i % 3, category="Visual defects",
-                                    source=f"defect:{kinds[i // 3]}", time=(i % 3) * 2 + 0.5))
+                                    source=f"defect:{kinds[i // 3]}", time=(i % 3) * 2 + 0.5,
+                                    claim=f"distortion {'abcdefghijkl'[i]}"))
     for c in ctx3.candidates:
         ctx3.verdicts[c.id] = verdict(c.id)
     await finalize_stage(ctx3, KeepAll({}))
@@ -105,6 +107,14 @@ async def test_unconfirmed_dropped_and_wording_fallback(ctx3):
     assert [i.description for i in ctx3.issues] == ["First sentence."]
 
 
+def test_the_fallback_sentence_does_not_stop_at_an_abbreviation():
+    from app.stages.finalize import _first_sentence
+    assert _first_sentence('the line mentions "a doctor at St. Agnes" but we have not seen one. More.') == (
+        'the line mentions "a doctor at St. Agnes" but we have not seen one.')
+    assert _first_sentence("Dr. Vale enters. He sits.") == "Dr. Vale enters."
+    assert _first_sentence("No full stop") == "No full stop"
+
+
 async def test_judgement_notes_outrank_rules_and_rules_are_limited(ctx3):
     # 3 shots -> editorial cap 8. Ten "too short" rule notes must not crowd out the critic's notes.
     for i in range(10):
@@ -118,16 +128,49 @@ async def test_judgement_notes_outrank_rules_and_rules_are_limited(ctx3):
     await finalize_stage(ctx3, KeepAll({}))
     emitted = ctx3.extra["emitted"]
     assert {"v1", "e1", "f1"} <= emitted
-    assert len([i for i in emitted if i.startswith("r")]) == 2
+    # the same remark on many shots is one note; the other shots are extra timecodes on it
+    rules = [i for i in emitted if i.startswith("r")]
+    assert len(rules) == 1 and set(ctx3.extra["folded"].values()) == set(rules)
+    note = next(i for i in ctx3.issues if i.also_at)
+    assert len(note.also_at) == 2 and note.timecode < note.also_at[0] < note.also_at[1]
+    assert all(not i.also_at for i in ctx3.issues if i is not note)
+
+
+async def test_rule_notes_do_not_lose_their_place_to_the_cap(ctx3, monkeypatch):
+    # 3 shots -> cap 8. Fifteen judgement notes fill it; the two rule notes are still shown.
+    from app import config
+    cats = ["Editing", "Story", "Performance", "Continuity", "Audio"]
+    for i in range(15):
+        ctx3.candidates.append(cand(f"j{i}", shot=i % 3, category=cats[i % 5], source=f"critic:k{i}"))
+    ctx3.candidates.append(cand("r0", shot=0, category="Character consistency", source="rule:too_short"))
+    ctx3.candidates.append(cand("r1", shot=1, category="Character consistency", source="rule:wide_runs"))
+    for c in ctx3.candidates:
+        ctx3.verdicts[c.id] = verdict(c.id)
+    await finalize_stage(ctx3, KeepAll({}))
+    assert len(ctx3.extra["emitted"]) == 10 and {"r0", "r1"} <= ctx3.extra["emitted"]
+    monkeypatch.setattr(config, "RULES_OUTSIDE_CAP", False)
+    await finalize_stage(ctx3, KeepAll({}))
+    assert len(ctx3.extra["emitted"]) == 8 and not {"r0", "r1"} & ctx3.extra["emitted"]
+
+
+async def test_a_rule_keeps_two_notes_when_they_say_different_things(ctx3):
+    for i, name in enumerate(["ANN", "BOB", "CAT"]):
+        ctx3.candidates.append(cand(f"t{i}", shot=i, source="rule:title_without_face",
+                                    claim=f'the title "{name}" appears but the person is not clearly shown'))
+    for c in ctx3.candidates:
+        ctx3.verdicts[c.id] = verdict(c.id)
+    await finalize_stage(ctx3, KeepAll({}))
+    assert ctx3.extra["emitted"] == {"t0", "t1"} and ctx3.extra["folded"] == {}
 
 
 async def test_one_kind_of_note_cannot_fill_the_list_but_defects_are_never_limited(ctx3):
     cats = ["Editing", "Story", "Continuity", "Audio", "Performance", "Character consistency", "Visual defects"]
     for i in range(7):  # same kind of editorial note on different shots/categories so they are not merged
-        ctx3.candidates.append(cand(f"f{i}", shot=i % 3, category=cats[i], source="critic:framing", claim=f"wide {i}"))
+        ctx3.candidates.append(cand(f"f{i}", shot=i % 3, category=cats[i], source="critic:framing",
+                                    claim=f"wide {'abcdefg'[i]}"))
     for i in range(6):
         ctx3.candidates.append(cand(f"d{i}", shot=i % 3, category=cats[i], source="defect:hand", lane="defect",
-                                    claim=f"hand {i}"))
+                                    claim=f"hand {'abcdef'[i]}"))
     for c in ctx3.candidates:
         ctx3.verdicts[c.id] = verdict(c.id)
     await finalize_stage(ctx3, KeepAll({}))
@@ -146,8 +189,44 @@ def test_one_outfit_change_and_one_repeated_text_become_one_note_each():
     texts = [cand(f"t{i}", lane="defect", category="Visual defects", shot=3 + i, source="text:in_world",
                   claim='on-screen text "PORTRIT" is not real words') for i in range(2)]
     out = dedupe(looks + [other] + texts)
-    assert [c.id for c in out] == ["t0", "l0", "l9"]
-    assert out[1].claim == "king's look changes: bare chest to shirt; coat to jacket"
+    assert [c.id for c in out] == ["t0", "t1", "l0", "l9"]
+    assert out[2].claim == "king's look changes: bare chest to shirt; coat to jacket"
+    first, later = fold_repeats(out)  # the same garbled text on a later shot is the same note, at one more place
+    assert [c.id for c in first] == ["t0", "l0", "l9"] and [c.id for c in later["t0"]] == ["t1"]
+
+
+def test_the_same_remark_is_the_same_sentence_from_the_same_check_whatever_its_numbers():
+    a = cand("a", source="rule:too_short", claim="this shot lasts only 0.6s; too fast to register")
+    b = cand("b", source="rule:too_short", claim="This shot lasts only 0.3s; too fast to register ")
+    c = cand("c", source="critic:framing", claim="this shot lasts only 0.6s; too fast to register")
+    d = cand("d", source="rule:too_short", claim="this shot lasts long enough")
+    assert remark_key(a) == remark_key(b) and remark_key(a) != remark_key(c) and remark_key(a) != remark_key(d)
+    first, later = fold_repeats([a, b, c, d])
+    assert [x.id for x in first] == ["a", "c", "d"] and {k: [x.id for x in v] for k, v in later.items()} == {"a": ["b"]}
+
+
+def test_one_fault_told_twice_on_one_shot_keeps_the_note_of_the_check_built_for_it():
+    critic = cand("c", shot=5, category="Story", source="critic:logic",
+                  claim="Ann suddenly has dry hair and dirt smudges across her face, breaking continuity with "
+                        "her wet hair and clean face moments earlier.")
+    look = cand("l", shot=5, lane="consistency", category="Character consistency", source="look:state:Ann",
+                claim="Ann's state changes: Hair changed from wet to dry, and face changed from clean to having "
+                      "heavy dirt smudges.")
+    other = cand("o", shot=5, category="Story", source="critic:clarity", claim="It is not clear where Ann is going.")
+    elsewhere = critic.model_copy(update=dict(id="e", shot=9))
+    assert [c.id for c in drop_restated([critic, look, other, elsewhere])] == ["l", "o", "e"]
+
+
+async def test_folding_and_restating_can_be_switched_off(ctx3, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "FOLD_REPEATS", False)
+    monkeypatch.setattr(config, "DROP_RESTATED", False)
+    for i in range(3):
+        ctx3.candidates.append(cand(f"r{i}", shot=i, source="rule:nothing_new", claim="this shot adds nothing new"))
+    for c in ctx3.candidates:
+        ctx3.verdicts[c.id] = verdict(c.id)
+    await finalize_stage(ctx3, KeepAll({}))
+    assert ctx3.extra["emitted"] == {"r0", "r1"} and all(not i.also_at for i in ctx3.issues)
 
 
 def test_verifier_is_told_whether_a_look_change_crosses_scenes(ctx3):

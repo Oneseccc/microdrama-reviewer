@@ -46,6 +46,20 @@ async def test_job_done_writes_results(storage, runner, synthetic_video):
     assert storage.size("jobs/j1/proxy.mp4") > 0
 
 
+async def test_job_records_the_state_of_every_stage(storage, runner, synthetic_video, monkeypatch):
+    async def fine(ctx, llm):
+        return None
+
+    async def broken(ctx, llm):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(pipeline, "STAGES", [("fine", fine), ("broken", broken)])
+    storage.put_file("uploads/j7/source", synthetic_video, "video/mp4")
+    runner.submit("j7", "best")
+    job = await wait_done(storage, "j7")
+    assert job["status"] == "done" and job["stages"] == {"fine": "done", "broken": "failed"}
+
+
 async def test_job_not_a_video_fails_plainly(storage, runner, tmp_path):
     bad = tmp_path / "x.mp4"
     bad.write_text("nope")

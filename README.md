@@ -41,13 +41,17 @@ code) proposes an issue and a different model confirms it on the evidence.
    code measures loudness, silences and speech rate.
 2. **Describe** – Gemini 4 Carbon watches the whole episode (cast, scenes); Gemini 4 Hydrogen writes a fact sheet
    for every shot (who is in it, what they wear, on-screen text).
-3. **Propose** – a scene critic (Carbon, two passes), a first-time-viewer pass, a character and set comparison across
+3. **Propose** – a scene critic (Carbon), a first-time-viewer pass, a character and set comparison across
    shots, a frame-level defect pass and a lip-sync pass (all Hydrogen), plus rule checks in code.
 4. **Verify** – Claude Opus 5.5 looks at the frames for each visual claim; Gemini 4 Neon watches the clip for each
    audio or delivery claim. Anything not confirmed is dropped.
 5. **Finish** – Claude Haiku 5.5 votes three times on whether an editor would write each editorial note, duplicates
-   are merged, each kind of note is limited so one kind cannot fill the list, and every note is rewritten as one
-   sentence.
+   are merged, the same remark at several places becomes one note that lists every place, each kind of note is
+   limited so one kind cannot fill the list, and every note is rewritten as one sentence.
+
+Stages that do not read from each other run side by side (the defect scan next to everything else, the fact sheets
+next to the first-time viewer, then scene critic, comparison, lip-sync and edit rules together). Their notes are
+put back in a fixed order, so the result is the same as running them one after another.
 
 Timecodes are computed from the shot, line or frame the evidence came from. They are never taken from model text.
 
@@ -58,7 +62,9 @@ The same three diagrams are on the site under "How it works". Their sources are 
 
 ### 1. Pipeline data flow
 
-Every stage reads and writes one shared `ReviewContext`. Stages run in the order shown. A proposing stage only adds
+Every stage reads and writes one shared `ReviewContext`. A stage starts as soon as the stages it reads from are done,
+so stages that do not need each other run side by side; their candidates are put back in the order shown, so the
+result does not depend on which finished first. A proposing stage only adds
 candidates; nothing becomes an issue before it has passed the verifier and, for editorial notes, the filter. Stage
 names are the function names in `app/stages/`; model and reasoning level are the tested ones.
 
@@ -75,7 +81,7 @@ flowchart TB
     PROXY --> WAV
   end
 
-  subgraph LOCAL["measured locally, no model"]
+  subgraph LOCAL["measured locally, no model: speech and keyframes start together"]
     direction LR
     SPEECH["speech<br/>faster-whisper small, int8<br/>words with time and confidence,<br/>grouped into lines"]
     AUDIO["audio<br/>loudness every 0.1 s in LUFS:<br/>volume jump of 6 LU or more, silence of 0.8 s or more,<br/>speech rate, unclear words, abrupt cut"]
@@ -90,17 +96,17 @@ flowchart TB
     MAP --> SHEETS
   end
 
-  subgraph PROPOSE["propose: every result is a candidate, not yet an issue"]
+  subgraph PROPOSE["propose: every result is a candidate, not yet an issue. A stage starts as soon as the stages it reads from are done, so these run side by side"]
     direction LR
-    CRITIC["scene_critic<br/>Gemini 4 Carbon, medium, 2 passes<br/>per scene: clip at 4 fps, lines, fact sheets<br/>kinds: clarity, line_vs_picture, logic,<br/>emotion, voice, transition, framing"]
-    VIEWER["first_viewer<br/>Gemini 4 Hydrogen, low<br/>per scene: the episode from 0:00<br/>to the end of that scene at 1 fps"]
-    CONS["consistency<br/>Gemini 4 Hydrogen, medium<br/>per character: middle frames of up to<br/>16 appearances and the fact-sheet log;<br/>per scene: up to 8 frames"]
-    DEFECTS["defects<br/>Gemini 4 Hydrogen, low<br/>per shot: clip at 8 fps<br/>up to 2 findings with a box"]
-    LIPSYNC["lipsync<br/>Gemini 4 Hydrogen, low<br/>lines of 1.2 s or more with a visible face<br/>in a close or medium shot: clip at 12 fps"]
-    RULES["editing_rules, code<br/>wide_runs, too_short under 0.7 s, too_long,<br/>faceless_runs, title_without_face, nothing_new"]
+    CRITIC["scene_critic<br/>Gemini 4 Carbon, medium, one pass<br/>per scene: clip at 4 fps, lines, fact sheets<br/>kinds: clarity, line_vs_picture, logic,<br/>emotion, voice, transition, framing<br/>starts after: factsheets"]
+    VIEWER["first_viewer<br/>Gemini 4 Hydrogen, low<br/>per scene: the episode from 0:00<br/>to the end of that scene at 1 fps<br/>starts after: episode_map, alongside factsheets"]
+    CONS["consistency<br/>Gemini 4 Hydrogen, medium<br/>per character: middle frames of up to<br/>16 appearances and the fact-sheet log;<br/>per scene: up to 8 frames<br/>starts after: factsheets"]
+    DEFECTS["defects<br/>Gemini 4 Hydrogen, low<br/>per shot: clip at 8 fps<br/>up to 2 findings with a box<br/>starts after: ingest, alongside everything else"]
+    LIPSYNC["lipsync<br/>Gemini 4 Hydrogen, low<br/>lines of 1.2 s or more with a visible face<br/>in a close or medium shot: clip at 12 fps<br/>starts after: factsheets"]
+    RULES["editing_rules, code<br/>wide_runs, too_short under 0.7 s, too_long,<br/>faceless_runs, title_without_face, nothing_new<br/>starts after: factsheets"]
   end
 
-  CAND[("ctx.candidates<br/>id, lane, category, shot, claim,<br/>time or line or box, verify_on, source")]
+  CAND[("ctx.candidates<br/>id, lane, category, shot, claim,<br/>time or line or box, verify_on, source<br/>kept in registry order, whichever stage finished first")]
   ROUTE{"verify_on"}
 
   subgraph VERIFY["verify: a different model looks at the evidence"]
@@ -116,14 +122,15 @@ flowchart TB
 
   subgraph FINISH["finalize"]
     direction TB
-    DEDUPE["dedupe<br/>one editorial note per shot and category, judgement beats rule;<br/>the same garbled text once; one note per outfit change"]
-    LIMIT["rank and limit<br/>judgement before rules, critical first, then shot order;<br/>4 per kind, 2 per rule, editorial cap = max(8, min(40, shots / 2));<br/>defect and look notes unlimited, other checks 3 each"]
+    DEDUPE["dedupe<br/>one editorial note per shot and category, judgement beats rule;<br/>one note per outfit change; one fault told by two checks<br/>on one shot in the same words is one note"]
+    FOLD["fold repeats<br/>the same check writing the same sentence, apart from its numbers,<br/>is one note; its later places become also_at, up to 8"]
+    LIMIT["rank and limit<br/>judgement before rules, critical first, then shot order;<br/>4 per kind, 2 per rule; judgement notes capped at<br/>max(8, min(40, shots / 2)), rule notes outside the cap;<br/>defect and look notes unlimited, other checks 3 each"]
     WORD["wording<br/>Claude Haiku 5.5, low<br/>one sentence of at most 25 words"]
     TIME["timecode_for and severity_for, code<br/>verifier's best frame, else the candidate's time,<br/>else line start + 1 s, else shot start + up to 2 s;<br/>always inside the shot"]
-    DEDUPE --> LIMIT --> WORD --> TIME
+    DEDUPE --> FOLD --> LIMIT --> WORD --> TIME
   end
 
-  OUT(["Issue<br/>timecode, category, description,<br/>severity, shot, evidence frames"])
+  OUT(["Issue<br/>timecode, also_at, category, description,<br/>severity, shot, evidence frames"])
 
   SRC --> INGEST
   INGEST -- "proxy.mp4, shots, audio.wav" --> LOCAL
@@ -159,12 +166,14 @@ flowchart TB
   KEY["cache key = SHA-256 of backend, model, prompt, schema name,<br/>effort and the digests of every image, clip and audio file"]
   HIT{"answer on disk?"}
   ROUTER{"Gemini model and<br/>a Gemini key given?"}
-  GOOGLE["GoogleLLM<br/>video uploaded once per review (Files API);<br/>a clip is a start and end offset plus fps, cut on the server;<br/>high media resolution; response_schema;<br/>thinking_level = effort; 6 calls at a time"]
-  OPENR["OpenRouterLLM<br/>clip cut with ffmpeg and sent as base64;<br/>strict json_schema; reasoning.effort = effort;<br/>data_collection = deny; 4 calls at a time"]
+  GOOGLE["GoogleLLM<br/>video uploaded once per review (Files API);<br/>a clip is a start and end offset plus fps, cut on the server;<br/>high media resolution; response_schema;<br/>thinking_level = effort; Standard price tier asked for by name;<br/>12 calls at a time"]
+  OPENR["OpenRouterLLM<br/>clip cut with ffmpeg and sent as base64;<br/>strict json_schema; reasoning.effort = effort;<br/>data_collection = deny; 8 calls at a time"]
   GERR{"HTTP result"}
   FALL{"retryable?"}
   PARSE{"output matches<br/>the schema?"}
-  LEDGER["ledger.add(stage, model, tokens, cost, seconds)<br/>cache.put(key, answer)"]
+  LEDGER["ledger.add(stage, model, tokens, cost, seconds, price tier reported)<br/>cache.put(key, answer)"]
+  HOLD["hold every call to that provider<br/>4, 8, 16, then 32 s, and ask again"]
+  NOTIER["ask again without the tier,<br/>for the rest of the review"]
   DONE(["typed result returned to the stage"])
   FAIL(["LLMError: the stage skips that one call<br/>and the review continues"])
 
@@ -176,7 +185,11 @@ flowchart TB
   GOOGLE --> GERR
   OPENR --> GERR
   GERR -- "200" --> PARSE
-  GERR -- "408, 429, 5xx: up to 3 tries with backoff" --> FALL
+  GERR -- "429: too many requests, up to 4 times per call" --> HOLD
+  HOLD --> GERR
+  GERR -- "400 that names the price tier, Google only" --> NOTIER
+  NOTIER --> GERR
+  GERR -- "408, 5xx, or a fifth 429: up to 3 tries with backoff" --> FALL
   GERR -- "402, 403 on Google: billing or quota" --> FALL
   GERR -- "other 4xx" --> FAIL
   FALL -- "yes, from Google: once through OpenRouter" --> OPENR
@@ -247,7 +260,7 @@ Every model has one job. A model that proposes an issue never confirms it.
 |---|---|---|---|---|
 | Episode map | Gemini 4 Carbon | medium | the whole video | who the characters are, where scenes start and end |
 | Fact sheets | Gemini 4 Hydrogen | low | each shot at 4 fps | a plain description per shot: who, hair, clothes, props, on-screen text |
-| Scene critic (2 passes) | Gemini 4 Carbon | medium | each scene's video, its lines and fact sheets | story logic, clarity, framing, line versus picture, voice, acting, transitions |
+| Scene critic | Gemini 4 Carbon | medium | each scene's video, its lines and fact sheets | story logic, clarity, framing, line versus picture, voice, acting, transitions |
 | First-time viewer | Gemini 4 Hydrogen | low | the episode so far, 1 fps | what a new viewer cannot follow: who is this, where are we, what was mentioned but never shown |
 | Character and set comparison | Gemini 4 Hydrogen | medium | one frame per appearance plus the fact-sheet log | hair, glasses, clothes, lighting, location or props that change between shots |
 | Visual defects | Gemini 4 Hydrogen | low | each shot at 8 fps | distorted hands and faces, glitches, morphing objects, garbled text |
@@ -280,7 +293,9 @@ Three reference episodes, one run per row. "Found" is how many of the strategist
 1.8 times the standard Gemini price, which matches Google's "Priority" tier (for example $7.20 / $36 per million
 tokens for Carbon against $4 / $20 standard). Episode C was checked against the bill; the Google share of the other
 rows is scaled by the same factor. At the standard tier the current set-up would cost about $5.50 (A), $7.75 (B) and
-$7.40 (C); at the Flex tier, about half of that again for the Gemini share. The code does not yet request a tier.
+$7.40 (C); at the Flex tier, about half of that again for the Gemini share. The code now asks for the Standard tier
+by name on every Gemini call, records the tier Google reports for each call and shows it with the review. No review
+has been run since that change, so its effect on a bill is not confirmed.
 
 **Episode A (87 s, 38 reference notes)**
 
@@ -294,7 +309,8 @@ $7.40 (C); at the Flex tier, about half of that again for the Gemini share. The 
 | Scene critic and comparison on high reasoning, Claude Fable 5.2 as frame verifier | 9–14 | 33 | about $26.80 | 1,542 s |
 | Scene critic back on medium, comparison on high, Fable 5.2 as frame verifier | 9–15 | 36 | about $10.70 (estimated) | not measured |
 | Models above, plus a limit per kind of note | 9–14 | 32 | about $8.90 | about 700 s |
-| **Current: verifier told about scenes and costume changes; repeated notes merged** | **9–14** | **31** | **about $8.90** | **about 700 s** |
+| Last full run: verifier told about scenes and costume changes; repeated notes merged | 9–14 | 31 | about $8.90 | about 700 s |
+| **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **12–18** | **35** | **not run** | **not run** |
 
 **Episode B (166 s, 14 reference notes)**
 
@@ -304,14 +320,33 @@ $7.40 (C); at the Flex tier, about half of that again for the Gemini share. The 
 | Models above, Gemini called directly, first ranking | 0–1 | 53 | about $13.10 | 952 s |
 | Hydrogen replaces Carbon for episode map and scene critic | 0–0 | 54 | about $6.30 | 682 s |
 | Models above, ranking that puts judgement notes before rule notes | 1–4 | 52 | as row 2 | as row 2 |
-| **Models above, plus a limit per kind of note (not re-run with the scene change)** | **1–4** | **45** | **about $13.10** | **about 950 s** |
+| Last full run: models above, plus a limit per kind of note (not re-run with the scene change) | 1–4 | 45 | about $13.10 | about 950 s |
+| **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **1–4** | **37** | **not run** | **not run** |
 
 **Episode C (156 s, 16 reference notes, a series the system had not seen before)**
 
 | Set-up | Found (strict–lenient) | Issues written | Cost | Time |
 |---|---|---|---|---|
 | Models above, plus a limit per kind of note | 2–5 | 44 | about $12.30 | 789 s |
-| **Current: verifier told about scenes and costume changes; repeated notes merged** | **2–5** | **36** | **about $12.30** | **789 s** |
+| Last full run: verifier told about scenes and costume changes; repeated notes merged | 2–5 | 36 | about $12.30 | 789 s |
+| **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **2–5** | **31** | **not run** | **not run** |
+
+**How the "Current" rows were measured.** No model was called for them. `eval/reselect.py` takes the saved
+candidates and verdicts of the last full run, keeps the scene-critic notes of the first pass only, and decides
+again which notes are shown with the current rules, answering every model question from that run's saved answers.
+A question that was never asked is not asked: six notes (two on B, four on C) were never worded and keep their raw
+sentence, and a pair the judge never saw counts as not matched. Replaying the whole pipeline the same way through
+the new scheduler, with the old rules switched on, reproduces the last full runs of A and C note for note.
+
+| All three episodes | Notes written | Found, strict | Found, lenient |
+|---|---|---|---|
+| Last full runs | 112 | 12 | 23 |
+| One scene-critic pass, rule notes outside the cap | 110 | 16 | 28 |
+| The same, with repeated remarks folded (current) | 103 | 15 | 27 |
+
+Folding puts 29 further timecodes on those 103 notes. The one match it costs is a second "shot too short" note on
+episode A: its place is still there, as a timecode on the first such note, but only a note's first timecode is
+scored.
 
 What the experiments showed:
 
@@ -330,6 +365,18 @@ What the experiments showed:
   that a whole new outfit in a new place is intentional, removed all 6 and kept the same matches.
 - **Ranking matters as much as models.** Putting judgement notes ahead of rule notes raised episode B from 0–1 to
   1–4 found, but lowered the strict count on episode A from 12 to 9. Two episodes are too few to settle this.
+- **The second scene-critic pass paid for nothing.** Its notes took places from first-pass notes that matched
+  more often: with one pass, A goes from 9–14 to 10–15 and B and C keep their matches, with 8 fewer notes in all.
+  From the saved call logs, the second pass and the checks it caused were 12–15% of a review's cost.
+- **The cap was cutting the rule notes that matched.** Rule notes rank last, so on a dense episode the cap removed
+  them all. They are already limited to two per rule, so the cap now bounds the judgement notes only: A goes from
+  9–14 to 12–18 (13–19 together with the single pass).
+- **Repeated remarks are one note.** The same check writing the same sentence about several shots ("this shot adds
+  nothing new", up to 12 times in one episode, of which two were shown) is now one note with a timecode for each
+  place.
+- **Not measured: speed.** Running stages side by side and allowing 12 Gemini and 8 OpenRouter calls at a time
+  (6 and 4 before) changes no answer, which the replay confirms, but how much time it saves needs a paid review.
+  A provider that answers "too many requests" holds all calls to it for 4 to 32 seconds instead of failing.
 
 ## Layout
 
@@ -357,6 +404,7 @@ Open http://localhost:8000. With `R2_BUCKET` empty, uploads and results are kept
 |---|---|---|
 | `BACKEND` | `google` (recommended), `openrouter` | where Gemini calls go; Claude always goes through OpenRouter |
 | `DEFECT_STRATEGY`, `LIPSYNC_STRATEGY` | `native`, `frames` | `native` sends video at 4 fps and needs `BACKEND=google` |
+| `GOOGLE_CONCURRENCY`, `OPENROUTER_CONCURRENCY` | a number; default 12 and 8 | model calls each provider gets at one time. Lower them for a key with a small rate limit; as Worker variables they reach the container too |
 
 A review of an 87-second episode cost about $8.90 and took about 12 minutes in testing; a 156-second one cost about
 $12.30 and took about 13 minutes (see the cost note under Experiments).
@@ -364,7 +412,7 @@ $12.30 and took about 13 minutes (see the cost note under Experiments).
 ## Tests
 
 ```bash
-uv run pytest            # 100 tests, no network or model calls
+uv run pytest            # 118 tests, no network or model calls
 cd worker && npm test    # Worker helpers
 ```
 
@@ -403,6 +451,13 @@ uv run python -m eval.run --arm baseline --baseline      # one prompt to a visio
 ```
 
 Model answers are cached on disk, so re-scoring an unchanged stage costs nothing.
+
+`eval/reselect.py` goes one step further for changes to the last stage only: it decides again which notes of a saved
+run are shown, from that run's saved answers and without calling a model.
+
+```bash
+uv run python -m eval.reselect eval/out/<arm>/r0/<cut>      # writes result.current.json next to result.json
+```
 
 ## Known limits
 

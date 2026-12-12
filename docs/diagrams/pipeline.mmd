@@ -10,7 +10,7 @@ flowchart TB
     PROXY --> WAV
   end
 
-  subgraph LOCAL["measured locally, no model"]
+  subgraph LOCAL["measured locally, no model: speech and keyframes start together"]
     direction LR
     SPEECH["speech<br/>faster-whisper small, int8<br/>words with time and confidence,<br/>grouped into lines"]
     AUDIO["audio<br/>loudness every 0.1 s in LUFS:<br/>volume jump of 6 LU or more, silence of 0.8 s or more,<br/>speech rate, unclear words, abrupt cut"]
@@ -25,17 +25,17 @@ flowchart TB
     MAP --> SHEETS
   end
 
-  subgraph PROPOSE["propose: every result is a candidate, not yet an issue"]
+  subgraph PROPOSE["propose: every result is a candidate, not yet an issue. A stage starts as soon as the stages it reads from are done, so these run side by side"]
     direction LR
-    CRITIC["scene_critic<br/>Gemini 4 Carbon, medium, 2 passes<br/>per scene: clip at 4 fps, lines, fact sheets<br/>kinds: clarity, line_vs_picture, logic,<br/>emotion, voice, transition, framing"]
-    VIEWER["first_viewer<br/>Gemini 4 Hydrogen, low<br/>per scene: the episode from 0:00<br/>to the end of that scene at 1 fps"]
-    CONS["consistency<br/>Gemini 4 Hydrogen, medium<br/>per character: middle frames of up to<br/>16 appearances and the fact-sheet log;<br/>per scene: up to 8 frames"]
-    DEFECTS["defects<br/>Gemini 4 Hydrogen, low<br/>per shot: clip at 8 fps<br/>up to 2 findings with a box"]
-    LIPSYNC["lipsync<br/>Gemini 4 Hydrogen, low<br/>lines of 1.2 s or more with a visible face<br/>in a close or medium shot: clip at 12 fps"]
-    RULES["editing_rules, code<br/>wide_runs, too_short under 0.7 s, too_long,<br/>faceless_runs, title_without_face, nothing_new"]
+    CRITIC["scene_critic<br/>Gemini 4 Carbon, medium, one pass<br/>per scene: clip at 4 fps, lines, fact sheets<br/>kinds: clarity, line_vs_picture, logic,<br/>emotion, voice, transition, framing<br/>starts after: factsheets"]
+    VIEWER["first_viewer<br/>Gemini 4 Hydrogen, low<br/>per scene: the episode from 0:00<br/>to the end of that scene at 1 fps<br/>starts after: episode_map, alongside factsheets"]
+    CONS["consistency<br/>Gemini 4 Hydrogen, medium<br/>per character: middle frames of up to<br/>16 appearances and the fact-sheet log;<br/>per scene: up to 8 frames<br/>starts after: factsheets"]
+    DEFECTS["defects<br/>Gemini 4 Hydrogen, low<br/>per shot: clip at 8 fps<br/>up to 2 findings with a box<br/>starts after: ingest, alongside everything else"]
+    LIPSYNC["lipsync<br/>Gemini 4 Hydrogen, low<br/>lines of 1.2 s or more with a visible face<br/>in a close or medium shot: clip at 12 fps<br/>starts after: factsheets"]
+    RULES["editing_rules, code<br/>wide_runs, too_short under 0.7 s, too_long,<br/>faceless_runs, title_without_face, nothing_new<br/>starts after: factsheets"]
   end
 
-  CAND[("ctx.candidates<br/>id, lane, category, shot, claim,<br/>time or line or box, verify_on, source")]
+  CAND[("ctx.candidates<br/>id, lane, category, shot, claim,<br/>time or line or box, verify_on, source<br/>kept in registry order, whichever stage finished first")]
   ROUTE{"verify_on"}
 
   subgraph VERIFY["verify: a different model looks at the evidence"]
@@ -51,14 +51,15 @@ flowchart TB
 
   subgraph FINISH["finalize"]
     direction TB
-    DEDUPE["dedupe<br/>one editorial note per shot and category, judgement beats rule;<br/>the same garbled text once; one note per outfit change"]
-    LIMIT["rank and limit<br/>judgement before rules, critical first, then shot order;<br/>4 per kind, 2 per rule, editorial cap = max(8, min(40, shots / 2));<br/>defect and look notes unlimited, other checks 3 each"]
+    DEDUPE["dedupe<br/>one editorial note per shot and category, judgement beats rule;<br/>one note per outfit change; one fault told by two checks<br/>on one shot in the same words is one note"]
+    FOLD["fold repeats<br/>the same check writing the same sentence, apart from its numbers,<br/>is one note; its later places become also_at, up to 8"]
+    LIMIT["rank and limit<br/>judgement before rules, critical first, then shot order;<br/>4 per kind, 2 per rule; judgement notes capped at<br/>max(8, min(40, shots / 2)), rule notes outside the cap;<br/>defect and look notes unlimited, other checks 3 each"]
     WORD["wording<br/>Claude Haiku 5.5, low<br/>one sentence of at most 25 words"]
     TIME["timecode_for and severity_for, code<br/>verifier's best frame, else the candidate's time,<br/>else line start + 1 s, else shot start + up to 2 s;<br/>always inside the shot"]
-    DEDUPE --> LIMIT --> WORD --> TIME
+    DEDUPE --> FOLD --> LIMIT --> WORD --> TIME
   end
 
-  OUT(["Issue<br/>timecode, category, description,<br/>severity, shot, evidence frames"])
+  OUT(["Issue<br/>timecode, also_at, category, description,<br/>severity, shot, evidence frames"])
 
   SRC --> INGEST
   INGEST -- "proxy.mp4, shots, audio.wav" --> LOCAL

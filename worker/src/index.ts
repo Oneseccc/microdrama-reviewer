@@ -15,6 +15,9 @@ export interface Env {
   BACKEND: string;
   DEFECT_STRATEGY: string;
   LIPSYNC_STRATEGY: string;
+  /** Model calls each provider gets at one time. Optional: without them the pipeline's own defaults apply. */
+  GOOGLE_CONCURRENCY?: string;
+  OPENROUTER_CONCURRENCY?: string;
   KEEP_WARM: string;
   AUTH_USER: string;
   AUTH_PASSWORD: string;

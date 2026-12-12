@@ -34,11 +34,20 @@ async def test_critic_drops_out_of_scene_and_bad_line(two_scenes):
         (1, "Editing", "none", "critic:framing")]
 
 
-async def test_critic_runs_twice_in_best_mode(two_scenes):
+async def test_critic_watches_each_scene_once_in_best_mode(two_scenes):
     two_scenes.mode = "best"
+    llm = FakeLLM({"scene_critic": [CriticOut(notes=[])] * 2})
+    await scene_critic_stage(two_scenes, llm)
+    assert len(llm.calls) == 2
+    assert len({c["prompt"] for c in llm.calls}) == 2
+
+
+async def test_a_mode_with_two_critic_passes_asks_twice_per_scene(two_scenes, monkeypatch):
+    from app import config
+    monkeypatch.setitem(config.MODES, "twice", config.MODES["best"].model_copy(update=dict(critic_runs=2)))
+    two_scenes.mode = "twice"
     llm = FakeLLM({"scene_critic": [CriticOut(notes=[])] * 4})
     await scene_critic_stage(two_scenes, llm)
-    assert len(llm.calls) == 4
     assert len({c["prompt"] for c in llm.calls}) == 4
 
 

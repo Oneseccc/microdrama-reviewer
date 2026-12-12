@@ -1,12 +1,16 @@
-"""Runs one review: ingest, then every registered stage in order, each isolated from the others' failures."""
+"""Runs one review: ingest, then every registered stage as soon as the stages it needs are finished.
+
+Stages that do not need each other run side by side. Each is isolated from the others' failures."""
+import asyncio
 import logging
 import os
 import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from app.config import MAX_DURATION_S, Settings, resolve_efforts, settings_valid
-from app.context import CostLedger, ReviewContext
+from app.config import (GOOGLE_CONCURRENCY, MAX_DURATION_S, OPENROUTER_CONCURRENCY, Settings, resolve_efforts,
+                        settings_valid)
+from app.context import STAGE, CostLedger, ReviewContext
 from app.llm.base import LLM
 from app.media import MediaError, extract_audio, make_proxy, probe
 from app.schemas import Review
@@ -16,6 +20,8 @@ log = logging.getLogger(__name__)
 
 Stage = Callable[[ReviewContext, LLM], Awaitable[None]]
 STAGES: list[tuple[str, Stage]] = []
+# Which earlier stages a stage needs. A stage that is not listed needs every stage registered before it.
+AFTER: dict[str, tuple[str, ...]] = {}
 
 
 class TooLong(MediaError):
@@ -27,6 +33,52 @@ def register(name: str):
         STAGES.append((name, fn))
         return fn
     return deco
+
+
+def needs(name: str, order: list[str], after: dict[str, tuple[str, ...]]) -> list[str]:
+    """The stages `name` waits for: the listed ones that are registered before it, or all before it."""
+    earlier = order[:order.index(name)]
+    if name not in after:
+        return earlier
+    return [d for d in after[name] if d in earlier]
+
+
+async def run_stages(ctx: ReviewContext, llm: LLM, stages: list[tuple[str, Stage]],
+                     after: dict[str, tuple[str, ...]], report: Callable[[], None] | None = None) -> dict[str, float]:
+    """Runs every stage once its needs are finished and returns the seconds each took.
+
+    ctx.extra["stages"] holds the state of each stage for anyone following the review:
+    waiting, running, done or failed."""
+    order = [name for name, _ in stages]
+    state: dict[str, str] = {name: "waiting" for name in order}
+    ctx.extra["stages"] = state
+    timings: dict[str, float] = {}
+    tasks: dict[str, asyncio.Task] = {}
+    report = report or (lambda: None)
+
+    async def run(name: str, stage: Stage) -> None:
+        await asyncio.gather(*(tasks[d] for d in needs(name, order, after)))
+        STAGE.set(name)
+        ctx.candidates.in_order(order)  # what this stage reads is in registry order, whoever finished first
+        state[name] = "running"
+        ctx.progress(name, sum(s in ("done", "failed") for s in state.values()) / max(1, len(order)))
+        report()
+        started = time.monotonic()
+        try:
+            await stage(ctx, llm)
+            state[name] = "done"
+        except Exception as exc:  # one failed stage must never fail the review
+            log.exception("stage %s failed", name)
+            ctx.warnings.append(f"{name}: {exc}")
+            state[name] = "failed"
+        timings[name] = time.monotonic() - started
+        report()
+
+    for name, stage in stages:
+        tasks[name] = asyncio.create_task(run(name, stage))
+    await asyncio.gather(*tasks.values())
+    ctx.candidates.in_order(order)
+    return {name: timings[name] for name in order}
 
 
 def load_settings() -> Settings:
@@ -43,6 +95,14 @@ def load_settings() -> Settings:
     return s
 
 
+def calls_at_once(variable: str, default: int) -> int:
+    """How many calls one provider gets at a time. The environment can change it without a new build."""
+    try:
+        return max(1, int(os.environ.get(variable, default)))
+    except ValueError:
+        return default
+
+
 def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: Path | None = None,
              keys: dict[str, str] | None = None) -> LLM:
     """`keys` (openrouter, gemini) are a visitor's own keys for one review; without them the environment's are used."""
@@ -54,15 +114,19 @@ def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: P
     cache = DiskCache(cache_dir or (job_dir / "cache"))
     if keys is None:
         keys = dict(openrouter=os.environ.get("OPENROUTER_API_KEY", ""), gemini=os.environ.get("GEMINI_API_KEY", ""))
-    openrouter = OpenRouterLLM(ledger, cache, keys.get("openrouter", ""), job_dir)
-    google = GoogleLLM(ledger, cache, keys["gemini"]) if keys.get("gemini") else None
+    openrouter = OpenRouterLLM(ledger, cache, keys.get("openrouter", ""), job_dir,
+                               concurrency=calls_at_once("OPENROUTER_CONCURRENCY", OPENROUTER_CONCURRENCY))
+    google = GoogleLLM(ledger, cache, keys["gemini"],
+                       concurrency=calls_at_once("GOOGLE_CONCURRENCY", GOOGLE_CONCURRENCY)) if keys.get("gemini") else None
     return Router(settings.backend if google else "openrouter", openrouter, google)
 
 
 async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, llm: LLM,
                      progress: Callable[[str, float], None] | None = None,
                      ledger: CostLedger | None = None, ctx_sink: list | None = None,
-                     max_duration: float = MAX_DURATION_S, efforts: dict[str, str] | None = None) -> Review:
+                     max_duration: float = MAX_DURATION_S, efforts: dict[str, str] | None = None,
+                     on_stages: Callable[[dict[str, str]], None] | None = None) -> Review:
+    """`on_stages` receives the state of every stage (waiting, running, done, failed) whenever one changes."""
     started = time.monotonic()
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -87,17 +151,10 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     ctx.shots = detect_shots(proxy, info.duration)
     timings: dict[str, float] = {"ingest": time.monotonic() - started}
 
-    stages = list(STAGES)
-    for n, (name, stage) in enumerate(stages):
-        progress(name, n / max(1, len(stages)))
-        stage_started = time.monotonic()
-        try:
-            await stage(ctx, llm)
-        except Exception as exc:  # one failed stage must never fail the review
-            log.exception("stage %s failed", name)
-            ctx.warnings.append(f"{name}: {exc}")
-        timings[name] = time.monotonic() - stage_started
+    timings.update(await run_stages(ctx, llm, list(STAGES), dict(AFTER), report=on_stages and (
+        lambda: on_stages(dict(ctx.extra["stages"])))))
     progress("done", 1.0)
     return Review(issues=ctx.issues, warnings=ctx.warnings, cost_usd=ctx.ledger.total_usd(),
                   seconds=time.monotonic() - started, mode=mode, backend=settings.backend,
-                  cost_by_stage=ctx.ledger.by_stage(), seconds_by_stage=timings, efforts=ctx.efforts)
+                  cost_by_stage=ctx.ledger.by_stage(), seconds_by_stage=timings, efforts=ctx.efforts,
+                  price_tiers=ctx.ledger.tiers())

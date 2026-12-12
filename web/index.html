@@ -218,6 +218,14 @@
           scroll-margin:80px; }
   .item:hover { border-color:var(--muted); }
   .item.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .folded { display:flex; flex-direction:column; }
+  .folded .item.more { border-bottom-left-radius:0; border-bottom-right-radius:0; }
+  .also { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 14px; font-size:13px; color:var(--muted);
+          background:var(--soft); border:1px solid var(--line); border-top:0; border-radius:0 0 12px 12px; }
+  .also button { font:inherit; font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--ink);
+                 background:var(--card); border:1px solid var(--line); border-radius:99px; padding:2px 9px; cursor:pointer; }
+  .also button:hover { border-color:var(--muted); }
+  .tick.also-at { width:3px; margin-left:-1.5px; top:5px; height:8px; }
   .item > span { display:block; }
   .meta { display:flex !important; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; font-size:13px; }
   .tc { font-variant-numeric:tabular-nums; font-weight:700; }
@@ -242,7 +250,7 @@
 [
  {"key":"episode_map","name":"Episode map","model":"Gemini 4 Carbon","tested":"medium","what":"Watches the whole episode: who the characters are, where scenes start and end"},
  {"key":"factsheets","name":"Fact sheets","model":"Gemini 4 Hydrogen","tested":"low","what":"Describes every shot: who, hair, clothes, props, on-screen text"},
- {"key":"scene_critic","name":"Scene critic, 2 passes","model":"Gemini 4 Carbon","tested":"medium","what":"Story logic, clarity, framing, line against picture, acting"},
+ {"key":"scene_critic","name":"Scene critic","model":"Gemini 4 Carbon","tested":"medium","what":"Story logic, clarity, framing, line against picture, acting"},
  {"key":"first_viewer","name":"First-time viewer","model":"Gemini 4 Hydrogen","tested":"low","what":"What a new viewer cannot follow"},
  {"key":"consistency","name":"Character and set comparison","model":"Gemini 4 Hydrogen","tested":"medium","what":"Hair, glasses, clothes, lighting or props that change between shots"},
  {"key":"defects","name":"Visual defects","model":"Gemini 4 Hydrogen","tested":"low","what":"Distorted hands and faces, glitches, garbled text"},
@@ -372,7 +380,7 @@
     </div>
 
     <h2 class="h2">1. Pipeline data flow</h2>
-    <p>Every stage reads and writes one shared <code>ReviewContext</code>. Stages run in the order shown. A proposing stage
+    <p>Every stage reads and writes one shared <code>ReviewContext</code>. A stage starts as soon as the stages it reads from are done, so stages that do not need each other run side by side; their candidates are put back in the order shown, so the result does not depend on which finished first. A proposing stage
       only adds candidates; nothing becomes an issue before it has passed the verifier and, for editorial notes, the filter.</p>
     <div class="card diagram"><div class="cap"><span>Stage names are the function names in <code>app/stages/</code>. Model and reasoning level are the tested ones.</span>
       <span class="grow"></span><a data-open="pipeline" target="_blank" rel="noopener">Open full size &nearr;</a></div>
@@ -436,6 +444,7 @@
       <div id="list"></div>
       <details class="used card" id="used"><summary>Models and reasoning used</summary>
         <table class="steps-table" id="usedTable"><thead><tr><th>Step</th><th>Model</th><th>Reasoning</th></tr></thead><tbody></tbody></table>
+        <p class="fine" id="usedTier" hidden></p>
       </details>
       <p class="fine" id="resNote"></p>
     </div>
@@ -672,6 +681,24 @@ function setStep(key, state, note) {
   li.className = state; li.querySelector(".dot").textContent = MARK[state];
   li.querySelector(".state").textContent = note || WORD[state];
 }
+/** Shows the state the review worker reports for every stage. Stages that do not need each other run together. */
+const STAGE_STATE = { waiting: "waiting", running: "loading", done: "done", failed: "failed" };
+function showStages(job) {
+  const stages = Object.entries(job.stages || {}).filter(([key]) => ORDER.includes(key));
+  if (!stages.length) return false;
+  ["upload", "queued", "ingest"].forEach((key) => { if ($("step-" + key).className !== "done") setStep(key, "done"); });
+  stages.forEach(([key, state]) => {
+    const to = STAGE_STATE[state] || "waiting";
+    if ($("step-" + key).className !== to) setStep(key, to, to === "failed" ? "Failed, review continues" : undefined);
+  });
+  const over = stages.filter(([, s]) => s === "done" || s === "failed").length, on = stages.filter(([, s]) => s === "running");
+  const saving = job.stage === "saving" && over === stages.length;
+  if (saving) setStep("saving", "loading");
+  reached = saving ? ORDER.indexOf("saving") : ORDER.indexOf((on[0] || stages.find(([, s]) => s === "waiting") || stages[stages.length - 1])[0]);
+  $("fill").style.width = Math.round((3 + over) / ORDER.length * 100) + "%";
+  $("runHead").textContent = (3 + over) + " of " + ORDER.length + " done" + (on.length > 1 ? " · " + on.length + " running together" : "");
+  return true;
+}
 /** Marks every step before `key` done and `key` itself as running. */
 function reach(key, note) {
   const at = ORDER.indexOf(key); if (at < 0) return;
@@ -720,8 +747,8 @@ async function poll(run) {
     const job = await api("/api/reviews/" + currentId);
     if (run !== pollRun) return;
     if (job.status === "done") return showReview(job.review);
-    if (job.status === "failed") { if (ORDER.includes(job.stage)) reach(job.stage); return fail(job.error || "The review failed.", true); }
-    reach(job.status === "queued" || !ORDER.includes(job.stage) ? "queued" : job.stage);
+    if (job.status === "failed") { if (!showStages(job) && ORDER.includes(job.stage)) reach(job.stage); return fail(job.error || "The review failed.", true); }
+    if (job.status === "queued" || !showStages(job)) reach(job.status === "queued" || !ORDER.includes(job.stage) ? "queued" : job.stage);
   } catch (e) { if (reached < ORDER.indexOf("queued")) reach("queued"); }
   setTimeout(() => poll(run), 2000);
 }
@@ -739,7 +766,9 @@ let listMode = "ai", matchMode = "strict", statusFilter = "all", catFilter = "Al
 function showReview(review) {
   if (!$("steps").children.length) buildSteps();
   const took = review.seconds_by_stage || {};
-  ORDER.forEach((key) => setStep(key, "done", took[key] != null ? "Done · " + took[key].toFixed(1) + " s" : "Done"));
+  const failed = new Set((review.warnings || []).map((w) => w.split(":")[0]).filter((key) => key in took));
+  ORDER.forEach((key) => setStep(key, failed.has(key) ? "failed" : "done",
+    (failed.has(key) ? "Failed" : "Done") + (took[key] != null ? " · " + took[key].toFixed(1) + " s" : "")));
   $("fill").style.width = "100%"; $("runBox").open = false;
   $("runHead").textContent = "all " + ORDER.length + " done in " + span(review.seconds);
   open({ kind: "review", id: currentId, base: "/api/reviews/" + currentId, title: "Review", issues: review.issues, notes: [],
@@ -751,6 +780,10 @@ function open(data) {
   const video = $("video"), src = location.origin + data.base + "/video";
   if (video.src !== src) { video.src = src; }
   levelRows($("usedTable").tBodies[0], data.efforts, false);
+  const tiers = Object.entries((data.review && data.review.price_tiers) || {});
+  $("usedTier").textContent = tiers.length ? "The reviewer asks Google for its Standard price tier. Tier Google reported for the calls of this review: "
+    + tiers.map(([tier, n]) => tier + " (" + n + " " + (n === 1 ? "call" : "calls") + ")").join(", ") + "." : "";
+  show($("usedTier"), tiers.length > 0);
   renderResult();
 }
 /** issue index -> note index and back, for the matching that is switched on. */
@@ -769,7 +802,7 @@ function renderResult() {
   const example = R.kind === "example", m = matches(), crit = R.issues.filter((i) => i.severity === "critical").length;
   $("resTitle").textContent = example ? R.label + " · " + R.title : "Review finished";
   $("resSub").textContent = example
-    ? "Reviewed with the tested settings. " + (R.run_note || "")
+    ? "Models and reasoning levels as tested. " + (R.run_note || "")
     : "Click a note to jump to that moment in the video.";
   const tiles = $("tiles"); tiles.innerHTML = "";
   const up = raised(R.efforts);
@@ -834,7 +867,12 @@ function issueCard(issue, i, m) {
     h("img", { loading: "lazy", alt: "evidence frame", src: location.origin + R.base + "/evidence/" + name }))));
   if (j !== undefined) el.append(h("span", { className: "pair human" }, h("b", { textContent: "Strategist at " + fmt(R.notes[j].time) + ": " }), R.notes[j].text));
   el.onclick = () => select("ai", i, false);
-  return el;
+  const also = issue.also_at || [];
+  if (!also.length) return el;
+  // The same remark at other places: one note, and a button for each place.
+  el.classList.add("more");
+  return h("div", { className: "folded" }, el, h("div", { className: "also" }, h("span", { textContent: "Same note also at" }),
+    also.map((t) => h("button", { type: "button", textContent: fmt(t), "aria-label": "Jump to " + fmt(t), onclick: () => select("ai", i, false, t) }))));
 }
 function noteCard(note, j, m) {
   const i = m.byNote.get(j);
@@ -847,13 +885,13 @@ function noteCard(note, j, m) {
   return el;
 }
 /** Highlights one note, lists it if a filter or the other list hides it, and seeks the player to it. */
-function select(kind, index, scroll) {
+function select(kind, index, scroll, at) {
   selected = { kind, index };
   if (kind !== listMode || !$(kind + "-" + index)) { listMode = kind; statusFilter = "all"; catFilter = "All"; }
   renderResult();
   const el = $(kind + "-" + index);
   if (el && scroll) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  const t = kind === "ai" ? R.issues[index].timecode : R.notes[index].time, video = $("video");
+  const t = at !== undefined ? at : kind === "ai" ? R.issues[index].timecode : R.notes[index].time, video = $("video");
   video.currentTime = Math.max(0, t - 0.5); video.play().catch(() => {});
 }
 function drawTimeline(m) {
@@ -863,10 +901,11 @@ function drawTimeline(m) {
   box.innerHTML = "";
   const lane = (label, kind, items, time, cls, hit) => {
     const rail = h("div", { className: "rail" });
-    items.forEach((it, n) => rail.append(h("button", { type: "button", "aria-label": label + " note at " + fmt(time(it)),
-      title: fmt(time(it)) + " · " + (it.description || it.text),
-      className: "tick " + cls(it) + (R.pairs && !hit.has(n) ? " dim" : "") + (selected && selected.kind === kind && selected.index === n ? " on" : ""),
-      style: "left:" + Math.min(100, time(it) / total * 100) + "%", onclick: () => select(kind, n, true) })));
+    const tick = (it, n, t, extra) => rail.append(h("button", { type: "button", "aria-label": label + " note at " + fmt(t),
+      title: fmt(t) + " · " + (it.description || it.text),
+      className: "tick " + cls(it) + (extra ? " also-at" : "") + (R.pairs && !hit.has(n) ? " dim" : "") + (selected && selected.kind === kind && selected.index === n ? " on" : ""),
+      style: "left:" + Math.min(100, t / total * 100) + "%", onclick: () => select(kind, n, true, extra ? t : undefined) }));
+    items.forEach((it, n) => { tick(it, n, time(it), false); (it.also_at || []).forEach((t) => tick(it, n, t, true)); });
     rail.append(h("i", { className: "playhead" }));
     box.append(h("div", { className: "lane" }, h("span", { textContent: label }), rail));
   };

@@ -1,0 +1,142 @@
+"""Re-does the last step of a saved scoring run with the current rules, without calling a model.
+
+A run folder written by eval/run.py holds every proposed note with its verdict (candidates.json) and what the
+pipeline knew about the episode (context.json). This script decides again which of those notes are shown,
+exactly as app/stages/finalize.py does today, and scores the result against the reference notes.
+
+Every model answer comes from the run's own cache. A question that was never asked is not asked now: a note
+that was never worded keeps its raw sentence, and a pair the judge never saw counts as not matched. So the
+numbers can only understate the current rules, never flatter them.
+
+    uv run python -m eval.reselect eval/out/<arm>/r0/<cut>          # writes result.current.json next to result.json
+"""
+import argparse
+import asyncio
+import json
+import os
+from collections import Counter
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from app import config
+from app.config import Settings
+from app.context import CostLedger, ReviewContext
+from app.llm.base import LLMError
+from app.llm.cache import DiskCache
+from app.llm.google import GoogleLLM
+from app.llm.openrouter import OpenRouterLLM
+from app.llm.router import Router
+from app.schemas import Candidate, CastMember, FactSheet, Line, Scene, Shot, Verdict
+from app.stages.finalize import finalize_stage
+from app.stages.scene_critic import scene_critic_stage
+from eval.dataset import load_cuts
+from eval.match import assign, candidate_pairs, judge_pairs, score
+
+NO_KEY = "offline-no-key"
+
+
+class SavedAnswers(DiskCache):
+    """A cache that only reads. A miss is an error, so the client above it never reaches a provider."""
+
+    def get(self, key):
+        hit = super().get(key)
+        if hit is None:
+            raise LLMError("no saved answer", retryable=False)
+        return hit
+
+    def put(self, key, value):
+        raise RuntimeError("the saved answers must not be written")
+
+
+class Counting:
+    def __init__(self, inner) -> None:
+        self.inner, self.missing = inner, Counter()
+
+    async def ask(self, **kw):
+        try:
+            return await self.inner.ask(**kw)
+        except LLMError:
+            self.missing[kw.get("stage")] += 1
+            raise
+
+
+def load_context(run: Path) -> ReviewContext:
+    saved = json.loads((run / "context.json").read_text(encoding="utf-8"))
+    ctx = ReviewContext(job_dir=run, mode=config.DEFAULT_MODE, settings=Settings(backend="google"))
+    ctx.video = run / "proxy.mp4"
+    ctx.shots = [Shot(**s) for s in saved["shots"]]
+    ctx.lines = [Line(words=[], **l) for l in saved["lines"]]
+    ctx.cast = [CastMember(**c) for c in saved["cast"]]
+    ctx.scenes = [Scene(**s) for s in saved["scenes"]]
+    ctx.factsheets = {int(k): FactSheet(**v) for k, v in saved["factsheets"].items()}
+    rows = json.loads((run / "candidates.json").read_text(encoding="utf-8"))
+    ctx.candidates = [Candidate(**{k: v for k, v in row.items() if k not in ("verdict", "emitted")}) for row in rows]
+    ctx.verdicts = {row["id"]: Verdict(**row["verdict"]) for row in rows if row["verdict"]}
+    return ctx
+
+
+async def first_pass_notes(run: Path, llm) -> set[tuple[int, str]] | None:
+    """The scene critic's notes the current number of passes would have produced, read from the saved answers."""
+    ctx = load_context(run)
+    ctx.candidates = []
+    await scene_critic_stage(ctx, llm)
+    if ctx.extra.get("critic_failed"):
+        return None  # some scene has no saved answer: leave the critic's notes as the run had them
+    return {(c.shot, c.claim) for c in ctx.candidates}
+
+
+async def reselect(run: Path, cache: Path, dataset: Path) -> dict:
+    # The proxy is only hashed for the cache key; nothing is uploaded, because every answer is a cache hit.
+    answers = SavedAnswers(cache)
+    openrouter = OpenRouterLLM(CostLedger(), answers, NO_KEY, run)
+    llm = Counting(Router("google", openrouter, GoogleLLM(CostLedger(), answers, NO_KEY)))
+    result = json.loads((run / "result.json").read_text(encoding="utf-8"))
+    cut = next(c for c in load_cuts(dataset) if c.name == result["cut"])
+
+    ctx = load_context(run)
+    kept = await first_pass_notes(run, llm)
+    before = len(ctx.candidates)
+    if kept is not None:
+        ctx.candidates = [c for c in ctx.candidates if not c.source.startswith("critic:") or (c.shot, c.claim) in kept]
+    await finalize_stage(ctx, llm)
+    never_worded = llm.missing.get("wording", 0)
+    for issue in ctx.issues:  # evidence is listed by finalize from the run folder
+        issue.evidence = [name for name in issue.evidence if (run / "evidence" / name).exists()]
+
+    judge = Counting(openrouter)
+    pairs = candidate_pairs(ctx.issues, cut.notes, ctx.shots)
+    strict = assign(await judge_pairs(pairs, ctx.issues, cut.notes, judge))
+    lenient = assign(await judge_pairs(pairs, ctx.issues, cut.notes, judge, lenient=True))
+    s, l = score(ctx.issues, cut.notes, strict), score(ctx.issues, cut.notes, lenient)
+    matched = {i for i, _ in strict}
+    return dict(
+        cut=cut.name, arm=result.get("arm"), score=s.model_dump(), score_lenient=l.model_dump(),
+        pairs=[[i, j] for i, j in strict], lenient_pairs=[[i, j] for i, j in lenient],
+        issues=[dict(i.model_dump(), matched=n in matched) for n, i in enumerate(ctx.issues)],
+        notes=[dict(time=n.time, text=n.text, matched=j in {j for _, j in strict}) for j, n in enumerate(cut.notes)],
+        reselected=dict(source="result.json", critic_passes=config.MODES[config.DEFAULT_MODE].critic_runs,
+                        candidates_before=before, candidates_kept=len(ctx.candidates),
+                        never_worded=never_worded, filter_votes_missing=llm.missing.get("filter", 0),
+                        judge_answers_missing=judge.missing.get("judge", 0),
+                        extra_timecodes=sum(len(i.also_at) for i in ctx.issues)))
+
+
+def main() -> None:
+    load_dotenv()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("run", type=Path, help="a run folder written by eval/run.py")
+    ap.add_argument("--cache", type=Path, help="the run's cache folder (default: eval/out/cache/<r-folder of the run>)")
+    args = ap.parse_args()
+    cache = args.cache or Path("eval/out/cache") / args.run.parent.name
+    out = asyncio.run(reselect(args.run, cache, Path(os.environ["DATASET_DIR"])))
+    (args.run / "result.current.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
+    r = out["reselected"]
+    print(f"{out['cut']}: {out['score']['n_issues']} notes, {out['score']['matched']} strict, "
+          f"{out['score_lenient']['matched']} lenient of {out['score']['n_human']}; "
+          f"{r['extra_timecodes']} extra timecodes; never worded {r['never_worded']}, "
+          f"judge answers missing {r['judge_answers_missing']}, filter votes missing {r['filter_votes_missing']}")
+
+
+if __name__ == "__main__":
+    main()

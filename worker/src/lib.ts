@@ -2,6 +2,8 @@ export type JobView = {
   id: string;
   status: "queued" | "running" | "done" | "failed";
   stage: string;
+  /** Every pipeline stage: waiting, running, done or failed. Stages that do not need each other run together. */
+  stages: Record<string, string>;
   progress: number;
   review: unknown | null;
   error: string | null;
@@ -13,6 +15,7 @@ export function jobView(job: any, nowMs: number, staleMs = 180_000): JobView {
     id: String(job.id),
     status: job.status,
     stage: job.stage ?? "",
+    stages: job.stages ?? {},
     progress: Number(job.progress ?? 0),
     review: job.review ?? null,
     error: job.error ?? null,

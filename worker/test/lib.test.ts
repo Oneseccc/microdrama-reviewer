@@ -16,6 +16,13 @@ test("fresh running job and finished job pass through", () => {
     .toBe("done");
 });
 
+test("the state of every stage is passed on, and a job from before stages were reported has none", () => {
+  const stages = { speech: "done", defects: "running", factsheets: "running", verify: "waiting" };
+  expect(jobView({ id: "a", status: "running", stage: "factsheets", stages, progress: 0.2, heartbeat: 1000 }, 1000 * 1000).stages)
+    .toEqual(stages);
+  expect(jobView({ id: "a", status: "running", stage: "s", progress: 0.1, heartbeat: 1000 }, 1000 * 1000).stages).toEqual({});
+});
+
 test("range parsing", () => {
   expect(parseRange("bytes=0-99", 1000)).toEqual({ offset: 0, length: 100 });
   expect(parseRange("bytes=900-", 1000)).toEqual({ offset: 900, length: 100 });

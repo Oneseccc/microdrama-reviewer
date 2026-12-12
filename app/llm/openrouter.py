@@ -12,8 +12,9 @@ import httpx
 from PIL import Image
 from pydantic import BaseModel, ValidationError
 
+from app.config import RATE_LIMIT_WAITS
 from app.context import CostLedger
-from app.llm.base import LLM, LLMError, VideoRef
+from app.llm.base import LLM, Hold, LLMError, VideoRef
 from app.llm.cache import DiskCache, cache_key, file_digest
 from app.media import make_clip
 
@@ -85,6 +86,7 @@ class OpenRouterLLM(LLM):
         self.ledger, self.cache, self.api_key = ledger, cache, api_key
         self.work_dir = Path(work_dir)
         self._sem = asyncio.Semaphore(concurrency)
+        self._hold = Hold(RATE_LIMIT_WAITS)
         self._client = httpx.AsyncClient(transport=transport, timeout=httpx.Timeout(600.0, connect=30.0))
         self._digests: dict[Path, str] = {}
 
@@ -142,7 +144,10 @@ class OpenRouterLLM(LLM):
 
     async def _post(self, body: dict) -> dict:
         last = "request failed"
-        for attempt in range(3):
+        attempt = refusals = 0
+        while attempt < 3:
+            await self._hold.wait()
+            code = 0
             try:
                 r = await self._client.post(URL, json=body, headers={"Authorization": f"Bearer {self.api_key}"})
             except httpx.HTTPError as exc:
@@ -160,13 +165,17 @@ class OpenRouterLLM(LLM):
                 elif r.status_code == 402:
                     raise LLMError("out of credits", retryable=True)
                 elif r.status_code in (408, 429) or r.status_code >= 500:
-                    last = f"HTTP {r.status_code}"
+                    last, code = f"HTTP {r.status_code}", r.status_code
                 else:
                     try:
                         msg = r.json().get("error", {}).get("message", r.text)
                     except json.JSONDecodeError:
                         msg = r.text
                     raise LLMError(f"HTTP {r.status_code}: {str(msg)[:200]}", retryable=False)
-            if attempt < 2:
-                await asyncio.sleep((2 ** attempt) + random.random())
+            if code == 429 and self._hold.refused(refusals):
+                refusals += 1  # waited for in _hold.wait(); does not use up an attempt
+                continue
+            attempt += 1
+            if attempt < 3:
+                await asyncio.sleep((2 ** (attempt - 1)) + random.random())
         raise LLMError(last, retryable=True)

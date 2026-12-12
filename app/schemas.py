@@ -108,6 +108,7 @@ class Issue(BaseModel):
     severity: Severity
     shot: int
     evidence: list[str] = []
+    also_at: list[float] = []  # other timecodes where the same remark applies
 
 
 class Review(BaseModel):
@@ -120,3 +121,4 @@ class Review(BaseModel):
     cost_by_stage: dict[str, float] = {}
     seconds_by_stage: dict[str, float] = {}
     efforts: dict[str, str] = {}
+    price_tiers: dict[str, int] = {}  # calls per price tier, as the provider reported it
