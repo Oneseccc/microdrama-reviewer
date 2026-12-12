@@ -25,6 +25,8 @@ class JobRequest(BaseModel):
     openrouter_key: str | None = None
     gemini_key: str | None = None
     efforts: dict[str, str] | None = None  # reasoning levels raised above the tested ones, by step
+    free_seconds: float | None = None  # a review on the site's own keys covers at most this much of a video
+    cut: bool = False  # a longer video is cut to its first `free_seconds`; otherwise it is refused
 
     def keys(self) -> dict[str, str] | None:
         if not self.openrouter_key:
@@ -89,7 +91,7 @@ def create_app() -> FastAPI:
 
     @app.post("/jobs", status_code=202)
     async def jobs(req: JobRequest):
-        runner.submit(check(req.id), req.mode, req.keys(), req.levels())
+        runner.submit(check(req.id), req.mode, req.keys(), req.levels(), req.free_seconds, req.cut)
         return {"id": req.id}
 
     if isinstance(storage, LocalStorage):
@@ -109,7 +111,7 @@ def create_app() -> FastAPI:
 
         @app.post("/api/reviews")
         async def start(req: JobRequest):
-            runner.submit(check(req.id), req.mode, req.keys(), req.levels())
+            runner.submit(check(req.id), req.mode, req.keys(), req.levels(), req.free_seconds, req.cut)
             return {"id": req.id}
 
         @app.get("/api/reviews/{id}")

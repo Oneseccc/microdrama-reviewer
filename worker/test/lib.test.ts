@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { addressKey, blockLength, credentialsMatch, guardLook, guardMessage, guardStep, jobView, LOGIN_TRIES,
   newSession, parseRange, placeState, placesUsed, raisedEfforts, readPlaces, SESSION_COOKIE, sessionValid,
-  signingSecret, takePlace, TESTED_EFFORTS, type GuardState } from "../src/lib";
+  signingSecret, takePlace, TESTED_EFFORTS, freeLimits, leavePlace, type GuardState } from "../src/lib";
 
 test("stale running job is reported failed", () => {
   const v = jobView({ id: "a", status: "running", stage: "verify", progress: 0.8, heartbeat: 1000, review: null, error: null },
@@ -294,4 +294,23 @@ test("the reasons a provider gave are passed on to the page", () => {
   const said = ["defects: Google 429: Your prepayment credits are depleted."];
   expect(jobView({ id: "a", status: "running", heartbeat: NOW / 1000, warnings: said }, NOW).warnings).toEqual(said);
   expect(jobView({ id: "a", status: "running", heartbeat: NOW / 1000 }, NOW).warnings).toEqual([]);
+});
+
+test("a video started again on the visitor's own keys gives its place back", async () => {
+  const b = fakeBucket();
+  for (const id of ["v1", "v2", "v3"]) { await takePlace(b.bucket, id, 3, () => NOW); setJob(b, id, "running", 5); }
+  await leavePlace(b.bucket, "v2");
+  expect(b.read("limits/reviews.json").places.map((p: { id: string }) => p.id)).toEqual(["v1", "v3"]);
+  expect(await placesUsed(b.bucket, NOW)).toEqual({ used: 2, running: 2 });
+  const writes = b.state.conditionalWrites;
+  await leavePlace(b.bucket, "never-had-one");
+  expect(b.state.conditionalWrites).toBe(writes);  // nothing to give back: the record is left alone
+  await leavePlace(fakeBucket().bucket, "v1");  // no record at all
+});
+
+test("the limits of the site's own keys come from the settings, and broken settings fall back", () => {
+  expect(freeLimits("100", "100")).toEqual({ seconds: 100, megabytes: 100, bytes: 104857600 });
+  expect(freeLimits("180", "50")).toEqual({ seconds: 180, megabytes: 50, bytes: 52428800 });
+  expect(freeLimits(undefined, "")).toEqual({ seconds: 100, megabytes: 100, bytes: 104857600 });
+  expect(freeLimits("zero", "-5")).toEqual({ seconds: 100, megabytes: 100, bytes: 104857600 });
 });

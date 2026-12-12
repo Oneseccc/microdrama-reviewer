@@ -52,3 +52,9 @@ def test_probe_rejects_non_video(tmp_path):
 def test_keyframes_short_shot():
     assert keyframe_times(Shot(index=0, start=1.0, end=1.4)) == [pytest.approx(1.2)]
     assert keyframe_times(Shot(index=0, start=0.0, end=4.0)) == [pytest.approx(0.2), pytest.approx(2.0), pytest.approx(3.8)]
+
+
+def test_proxy_can_hold_only_the_start(synthetic_video, tmp_path):
+    whole = probe(synthetic_video).duration
+    part = make_proxy(synthetic_video, tmp_path / "start.mp4", seconds=2.0)
+    assert whole > 3 and part.duration == pytest.approx(2.0, abs=0.2) and part.has_audio

@@ -154,7 +154,7 @@ async def test_submit_is_idempotent(storage, runner, synthetic_video):
 async def test_reviews_run_side_by_side_and_a_waiting_one_keeps_its_heartbeat(storage, tmp_path, monkeypatch):
     started, release = [], asyncio.Event()
 
-    async def slow_run(self, id, mode, keys=None, efforts=None):
+    async def slow_run(self, id, mode, keys=None, efforts=None, *limits):
         started.append(id)
         await release.wait()
         storage.put_json(f"jobs/{id}/job.json", dict(id=id, status="done", heartbeat=0))
@@ -178,7 +178,7 @@ async def test_reviews_run_side_by_side_and_a_waiting_one_keeps_its_heartbeat(st
 
 
 async def test_a_crashed_review_frees_its_slot(storage, tmp_path, monkeypatch):
-    async def crash(self, id, mode, keys=None, efforts=None):
+    async def crash(self, id, mode, keys=None, efforts=None, *limits):
         if id == "c1":
             raise RuntimeError("boom")
         storage.put_json(f"jobs/{id}/job.json", dict(id=id, status="done", heartbeat=0))
@@ -261,3 +261,33 @@ async def test_visitors_keys_are_used_and_never_stored(storage, runner, syntheti
     assert seen == dict(keys=dict(openrouter="sk-or-visitor-secret", gemini=""), backend="openrouter")
     stored = "".join(p.read_text(errors="ignore") for p in storage.root.rglob("*.json"))
     assert "sk-or-visitor-secret" not in stored
+
+
+async def test_review_on_the_sites_keys_is_cut_to_its_first_seconds(storage, runner, synthetic_video):
+    storage.put_file("uploads/f1/source", synthetic_video, "video/mp4")
+    runner.submit("f1", "best", None, None, 2.0, True)
+    job = await wait_done(storage, "f1")
+    assert job["status"] == "done" and job["review"]["first_seconds"] == 2.0
+    from app.media import probe
+    assert probe(storage.path("jobs/f1/proxy.mp4")).duration == pytest.approx(2.0, abs=0.2)
+
+
+async def test_review_on_the_sites_keys_refuses_a_longer_video_that_may_not_be_cut(storage, runner, synthetic_video):
+    storage.put_file("uploads/f2/source", synthetic_video, "video/mp4")
+    runner.submit("f2", "best", None, None, 2.0, False)
+    job = await wait_done(storage, "f2")
+    assert job["status"] == "failed" and job["error"].startswith("The video is longer than 2 seconds. On this site's keys")
+
+
+async def test_a_short_video_on_the_sites_keys_is_reviewed_whole(storage, runner, synthetic_video):
+    storage.put_file("uploads/f3/source", synthetic_video, "video/mp4")
+    runner.submit("f3", "best", None, None, 100.0, False)
+    job = await wait_done(storage, "f3")
+    assert job["status"] == "done" and job["review"]["first_seconds"] is None
+
+
+async def test_the_visitors_own_keys_lift_the_limit_of_the_sites_keys(storage, runner, synthetic_video):
+    storage.put_file("uploads/f4/source", synthetic_video, "video/mp4")
+    runner.submit("f4", "best", dict(openrouter="sk-or-own", gemini=""), None, 2.0, False)
+    job = await wait_done(storage, "f4")
+    assert job["status"] == "done" and job["review"]["first_seconds"] is None

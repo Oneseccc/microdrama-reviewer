@@ -127,8 +127,9 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
                      ledger: CostLedger | None = None, ctx_sink: list | None = None,
                      max_duration: float = MAX_DURATION_S, efforts: dict[str, str] | None = None,
                      on_stages: Callable[[dict[str, str]], None] | None = None,
-                     on_warnings: Callable[[list[str]], None] | None = None) -> Review:
-    """`on_stages` receives the state of every stage (waiting, running, done, failed) whenever one changes, and
+                     on_warnings: Callable[[list[str]], None] | None = None,
+                     keep_seconds: float | None = None) -> Review:
+    """With `keep_seconds` only that much of a longer video is reviewed, from its start. `on_stages` receives the state of every stage (waiting, running, done, failed) whenever one changes, and
     `on_warnings` the reasons collected so far for the failed ones ("stage: what the provider said")."""
     started = time.monotonic()
     job_dir = Path(job_dir)
@@ -145,9 +146,10 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     info = probe(src)
     if info.duration > max_duration:
         raise TooLong(f"The video is longer than {max_duration:.0f} seconds.")
+    cut = keep_seconds is not None and info.duration > keep_seconds
     proxy = job_dir / "proxy.mp4"
     if not proxy.exists():
-        make_proxy(src, proxy)
+        make_proxy(src, proxy, seconds=keep_seconds if cut else None)
     info = probe(proxy)
     ctx.video, ctx.duration, ctx.width, ctx.height, ctx.fps = proxy, info.duration, info.width, info.height, info.fps
     ctx.audio = extract_audio(proxy, job_dir / "audio.wav")
@@ -165,4 +167,5 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     return Review(issues=ctx.issues, warnings=ctx.warnings, cost_usd=ctx.ledger.total_usd(),
                   seconds=time.monotonic() - started, mode=mode, backend=settings.backend,
                   cost_by_stage=ctx.ledger.by_stage(), seconds_by_stage=timings, efforts=ctx.efforts,
-                  price_tiers=ctx.ledger.tiers(), reviewer=config.REVIEWER_PROFILE)
+                  price_tiers=ctx.ledger.tiers(), reviewer=config.REVIEWER_PROFILE,
+                  first_seconds=keep_seconds if cut else None)

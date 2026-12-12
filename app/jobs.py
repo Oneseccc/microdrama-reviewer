@@ -68,9 +68,10 @@ class JobRunner:
             await asyncio.to_thread(self._write, job)
 
     def submit(self, id: str, mode: str, keys: dict[str, str] | None = None,
-               efforts: dict[str, str] | None = None) -> None:
+               efforts: dict[str, str] | None = None, free_seconds: float | None = None, cut: bool = False) -> None:
         """`keys` are the visitor's own model keys. They live in memory for this job only and are never stored.
-        `efforts` raises the reasoning level of chosen steps above the tested one."""
+        `efforts` raises the reasoning level of chosen steps above the tested one. A review without the visitor's
+        keys covers at most `free_seconds` of a video: a longer one is cut to that when `cut` is set, else refused."""
         if id in self._tasks:
             return
         existing = self.storage.get_json(f"jobs/{id}/job.json")
@@ -79,9 +80,10 @@ class JobRunner:
         job = Job(id=id, status="queued", heartbeat=time.time())
         self._write(job)
         self._waiting.add(id)
-        self._tasks[id] = asyncio.get_running_loop().create_task(self._turn(job, mode, keys, efforts))
+        self._tasks[id] = asyncio.get_running_loop().create_task(self._turn(job, mode, keys, efforts, free_seconds, cut))
 
-    async def _turn(self, job: Job, mode: str, keys: dict[str, str] | None, efforts: dict[str, str] | None) -> None:
+    async def _turn(self, job: Job, mode: str, keys: dict[str, str] | None, efforts: dict[str, str] | None,
+                    free_seconds: float | None = None, cut: bool = False) -> None:
         """Waits for a free slot, then runs the review. A waiting job keeps its heartbeat, so nobody reads it as lost."""
         id = job.id
         heart = asyncio.create_task(self._beat(job))
@@ -92,7 +94,7 @@ class JobRunner:
         self._waiting.discard(id)
         self._running.add(id)
         try:
-            await self._run(id, mode, keys, efforts)
+            await self._run(id, mode, keys, efforts, free_seconds, cut)
         except Exception:  # never let one job kill the worker
             log.exception("job %s crashed", id)
         finally:
@@ -105,7 +107,7 @@ class JobRunner:
         return float(data["total"]) if data else 0.0
 
     async def _run(self, id: str, mode: str, keys: dict[str, str] | None = None,
-                   efforts: dict[str, str] | None = None) -> None:
+                   efforts: dict[str, str] | None = None, free_seconds: float | None = None, cut: bool = False) -> None:
         job = Job(id=id, status="running", stage="starting", heartbeat=time.time())
         self._write(job)
         work = self.work_root / id
@@ -141,8 +143,10 @@ class JobRunner:
 
         heart = asyncio.create_task(self._beat(job))
         ledger = CostLedger()
+        limit = None  # how much of a video this review may cover; only reviews on the site's keys have one
         try:
             own_keys = bool(keys and keys.get("openrouter"))
+            limit = None if own_keys else free_seconds
             if os.environ.get("REQUIRE_USER_KEYS") == "1" and not own_keys:
                 raise _Plain("Enter your OpenRouter API key to run a review.")
             if not own_keys and self._spent() >= config.BUDGET_USD:
@@ -160,8 +164,10 @@ class JobRunner:
             llm = make_llm(ledger, settings, work, keys=keys) if own_keys else make_llm(ledger, settings, work)
             review = await run_review(src, work, mode if mode in config.MODES else config.DEFAULT_MODE, settings, llm,
                                       progress=progress, ledger=ledger,
-                                      max_duration=config.MAX_UPLOAD_DURATION_S, efforts=efforts,
-                                      on_stages=on_stages, on_warnings=on_warnings)
+                                      max_duration=(config.MAX_UPLOAD_DURATION_S if limit is None or cut
+                                                    else min(limit, config.MAX_UPLOAD_DURATION_S)),
+                                      efforts=efforts, on_stages=on_stages, on_warnings=on_warnings,
+                                      keep_seconds=limit if cut else None)
             review.warnings = job.warnings = notes(review.warnings, llm)
             refused = getattr(llm, "refused", {})
             if refused and not getattr(llm, "answered", 0):
@@ -176,7 +182,7 @@ class JobRunner:
         except _Plain as exc:
             job.status, job.error = "failed", str(exc)
         except TooLong as exc:
-            job.status, job.error = "failed", str(exc)
+            job.status, job.error = "failed", (str(exc) if limit is None or cut else FREE_TOO_LONG.format(n=limit))
         except MediaError:
             job.status, job.error = "failed", "This file is not a video we can read."
         except Exception as exc:
@@ -190,6 +196,10 @@ class JobRunner:
                     await asyncio.to_thread(self.storage.put_json, "spend/total.json", {"total": total})
             await asyncio.to_thread(self._write, job)
             shutil.rmtree(work, ignore_errors=True)
+
+
+FREE_TOO_LONG = ("The video is longer than {n:.0f} seconds. On this site's keys a review covers the first {n:.0f} seconds: "
+                 "choose the video again and agree to that, or enter your own API keys and run it again.")
 
 
 class _Plain(Exception):

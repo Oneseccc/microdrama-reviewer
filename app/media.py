@@ -67,13 +67,14 @@ def _probe(path: Path) -> MediaInfo:
         has_audio=any(s.get("codec_type") == "audio" for s in data["streams"]))
 
 
-def make_proxy(src: Path, dst: Path) -> MediaInfo:
-    """One H.264 file that is the single clock for the player, frame extraction and model uploads."""
+def make_proxy(src: Path, dst: Path, seconds: float | None = None) -> MediaInfo:
+    """One H.264 file that is the single clock for the player, frame extraction and model uploads.
+    With `seconds` it holds only that much of the video, from its start."""
     info = probe(src)
     fps = max(1, round(info.fps))
     dst.parent.mkdir(parents=True, exist_ok=True)
-    args = ["ffmpeg", "-v", "error", "-y", "-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
-            "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20",
+    args = ["ffmpeg", "-v", "error", "-y", "-i", str(src), *(["-t", f"{seconds:.3f}"] if seconds else []),
+            "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "20",
             "-r", str(fps), "-g", "12", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(dst)]
     _run(args)

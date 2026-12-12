@@ -12,16 +12,16 @@ sequenceDiagram
   B->>W: POST /api/uploads
   W-->>B: id and a presigned PUT address (valid 1 hour)
   B->>S: PUT uploads/{id}/source (the video, straight to storage)
-  B->>W: POST /api/reviews (id, the visitor's keys if any)
+  B->>W: POST /api/reviews (id, the visitor's keys if any, cap agreed or not)
   W->>M: are these keys valid? (free calls)
-  Note over W: takes a place in limits/reviews.json,<br/>refused when every place is held
+  Note over W: on the site's keys, at most 100 MB and one of the<br/>3 places in limits/reviews.json, refused when all are held
   W->>S: write jobs/{id}/job.json (queued)
-  W->>D: POST /jobs (id and keys, in memory only)
+  W->>D: POST /jobs (id and keys, in memory only,<br/>and on the site's keys at most 100 s, cut or refuse)
   D->>C: start the container, wait for GET /health
   D->>C: POST /jobs
   C->>S: read uploads/{id}/source
   loop every stage of the pipeline
-    C->>M: model calls with the visitor's keys
+    C->>M: model calls with the visitor's keys, or the site's
     C->>S: job.json (stage, progress, heartbeat every 15 s)
     B->>W: GET /api/reviews/{id} (every 2 s)
     W->>S: read job.json

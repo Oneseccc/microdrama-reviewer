@@ -106,6 +106,31 @@ export async function takePlace(bucket: R2Bucket, id: string, max: number, now: 
   throw new Error("The review limit record kept changing.");
 }
 
+/** Gives back the place a video holds, if it holds one: a review started again on the visitor's own keys uses none. */
+export async function leavePlace(bucket: R2Bucket, id: string): Promise<void> {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const object = await bucket.get(LIMIT_KEY);
+    const places = readPlaces(object ? await object.json() : null);
+    if (!object || !places.some((p) => p.id === id)) return;
+    const body = JSON.stringify({ places: places.filter((p) => p.id !== id) });
+    const stored = await bucket.put(LIMIT_KEY, body, { httpMetadata: { contentType: "application/json" }, onlyIf: { etagMatches: object.etag } });
+    if (stored) return;
+  }
+}
+
+/** What a video may be for a review on the site's own keys. Longer or larger videos need the visitor's keys. */
+export type FreeLimits = { seconds: number; megabytes: number; bytes: number };
+
+/** Reads the two settings. A missing or broken one falls back to 100 seconds and 100 MB. */
+export function freeLimits(seconds: string | undefined, megabytes: string | undefined): FreeLimits {
+  const positive = (text: string | undefined, fallback: number) => {
+    const n = Number(text);
+    return text !== undefined && text.trim() !== "" && Number.isFinite(n) && n > 0 ? n : fallback;
+  };
+  const mb = positive(megabytes, 100);
+  return { seconds: positive(seconds, 100), megabytes: mb, bytes: Math.floor(mb * 1024 * 1024) };
+}
+
 /** Parses a single-range header. Returns null for "send the whole object". */
 export function parseRange(header: string | null, size: number): { offset: number; length: number } | null {
   const m = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");

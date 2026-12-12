@@ -24,7 +24,11 @@
   "vars": {
     "R2_BUCKET_NAME": "microdrama-reviewer",
     "KEEP_WARM": "0",
+    // The site's own model keys pay for this many reviews, of videos up to this length and size. A longer video is
+    // cut to its first seconds if the visitor agrees. Everything beyond runs on the visitor's own keys.
     "MAX_REVIEWS": "3",
+    "FREE_MAX_SECONDS": "100",
+    "FREE_MAX_MB": "100",
     // Three wrong sign-ins block an address for this many hours ("0": until lifted by hand).
     "LOGIN_BLOCK_HOURS": "24",
     // Change this value to lift every block and forget every wrong try.

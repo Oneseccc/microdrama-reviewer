@@ -124,3 +124,4 @@ class Review(BaseModel):
     efforts: dict[str, str] = {}
     price_tiers: dict[str, int] = {}  # calls per price tier, as the provider reported it
     reviewer: str = "principles"  # which description of the reviewer the notes were written and filtered with
+    first_seconds: float | None = None  # set when only the start of a longer video was reviewed: how much of it

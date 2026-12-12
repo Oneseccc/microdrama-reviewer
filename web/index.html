@@ -104,6 +104,13 @@
   .notice ul { margin:6px 0 0; padding-left:18px; }
   .notice li { overflow-wrap:anywhere; }
   .notice .advice { margin-top:8px; font-weight:600; }
+  dialog.ask { border:1px solid var(--line); border-radius:16px; padding:22px; width:min(460px, calc(100vw - 32px)); background:var(--card);
+               color:var(--ink); box-shadow:0 24px 70px rgba(0,0,0,.35); }
+  dialog.ask::backdrop { background:rgba(10,12,18,.55); }
+  dialog.ask h3 { margin:0 0 8px; font-size:18px; }
+  dialog.ask p { margin:0; color:var(--muted); font-size:15px; overflow-wrap:anywhere; }
+  dialog.ask .row { margin-top:18px; justify-content:flex-end; }
+  .picked .info .flag { color:var(--minor); font-weight:600; }
   details.keys > summary { cursor:pointer; font-weight:600; margin-top:14px; }
   .vrow .why { font-size:13px; color:var(--crit); margin-top:4px; overflow-wrap:anywhere; }
   @media (max-width:700px) {
@@ -295,6 +302,11 @@
     <button id="signOut" class="link" type="button" hidden>Sign out</button>
   </div>
 </header>
+<dialog class="ask" id="ask" aria-labelledby="askTitle" aria-describedby="askText">
+  <h3 id="askTitle"></h3>
+  <p id="askText"></p>
+  <div class="row"><button class="btn ghost" id="askNo" type="button"></button><button class="btn" id="askYes" type="button"></button></div>
+</dialog>
 <main>
   <!-- New review -->
   <section id="home" class="narrow" hidden>
@@ -452,7 +464,7 @@
         <p><b>Why:</b> Three episodes, one run each, matched by an automatic judge. Two runs of the same episode differ: episode A gave 10 to 12 on one run and 12 to 18 on another. The lip-sync, glitch and distorted-hand checks are unmeasured, because no reference note covers them.</p>
         <p><b>How it could be added:</b> More episodes with notes, several runs of each, two strategists on the same cut to learn how far two people agree, and a small hand-labelled set for the unmeasured checks.</p></details>
       <details><summary>A review takes minutes and costs dollars</summary>
-        <p><b>Why:</b> The live run of an 87-second episode took 6 min 30 s and cost about $4.50. An upload can be up to 150 MB and 5 minutes long.</p>
+        <p><b>Why:</b> The live run of an 87-second episode took 6 min 30 s and cost about $4.50. The site's own keys therefore pay for three reviews of videos up to 100 seconds and 100 MB; with a visitor's own keys an upload can be up to 150 MB and 5 minutes long.</p>
         <p><b>How it could be added:</b> Google's Flex tier (half the Standard price, slower), fewer fact-sheet calls, the cheaper mode that is already in the code, and reviewing only the shots that changed since the last cut.</p></details>
     </div>
 
@@ -621,27 +633,71 @@ function levelRows(tbody, levels) {
 }
 
 /* ---------- keys ---------- */
-let needKeys = false;
+let needKeys = false;  // the site has no model keys of its own: every review needs the visitor's
 const KEY_FIELDS = { orKey: "reviewer.openrouterKey", gmKey: "reviewer.geminiKey" };
 const keyOf = (id) => $(id).value.trim();
-function keysChip() {
-  const or = keyOf("orKey"), gm = keyOf("gmKey"), chip = $("keysChip");
-  chip.className = "chip " + (or ? (gm ? "ok" : "accent") : needKeys ? "warn" : "");
-  chip.textContent = or ? (needKeys ? "" : "Your keys will be used: ") + (gm ? "both keys saved in this browser" : "OpenRouter key saved, no Gemini key")
-    : needKeys ? "Needed to start" : "Not needed";
-  chip.textContent = chip.textContent[0].toUpperCase() + chip.textContent.slice(1);
-  show($("forget"), !!(or || gm));
-  updateStart();
+const ownKeys = () => !!keyOf("orKey");
+/** What the site's own keys (Berat's) pay for: a few reviews of short videos. Null on a local run, and when the site has no keys. */
+const freeTier = () => (quota && !needKeys && quota.free) ? quota.free : null;
+const lengthKnown = (p) => p.seconds != null && isFinite(p.seconds);
+const isLong = (p) => { const f = freeTier(); return !!f && lengthKnown(p) && p.seconds > f.seconds; };
+/** Why a chosen video cannot run on the site's keys, or "". A long video can: cut to its first seconds, if the visitor agreed. */
+function freeProblem(p) {
+  const f = freeTier();
+  if (!f) return "";
+  if (p.file.size > f.bytes) return "larger than " + f.megabytes + " MB";
+  if (!p.cap && (p.whole || isLong(p))) return "longer than " + f.seconds + " seconds";
+  return "";
 }
-/** With keys of its own the site pays for a review and a visitor's keys are the way on when its accounts run dry.
- *  Without them every review needs the visitor's keys. */
+/** Why the chosen videos cannot start without the visitor's own keys, or "". */
+function keysReason() {
+  if (ownKeys()) return "";
+  if (needKeys) return "Enter your OpenRouter API key below first.";
+  if (!freeTier()) return "";
+  const over = picks.filter(freeProblem);
+  if (over.length === 1) return "\u201c" + over[0].file.name + "\u201d is " + freeProblem(over[0]) + ". Enter your own keys below, or "
+    + (over[0].file.size > quota.free.bytes ? "remove it." : "cap it to " + quota.free.seconds + " seconds.");
+  if (over.length) return over.length + " videos are over the limits of Berat's API keys. Enter your own keys below, or remove them.";
+  if (picks.length > quota.left) return usedUp() + " Enter your own keys below" + (quota.left ? ", or remove a video." : " to run more.");
+  return "";
+}
+const usedUp = () => quota.left ? "Only " + quota.left + " of the " + quota.max + " reviews on Berat's API keys " + (quota.left === 1 ? "is" : "are") + " left."
+  : "The " + quota.max + " reviews on Berat's API keys are used.";
+/** The key section, opened and brought into view. */
+function showKeys() {
+  $("keysBox").open = true;
+  $("keysCard").scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  $("orKey").focus({ preventScroll: true });
+}
+/** A pop-up with a question. Resolves true for the main button, false for the other one, null when it is closed with Esc. */
+function ask(title, text, yes, no) {
+  return new Promise((resolve) => {
+    const d = $("ask"), end = (answer) => { d.close(); resolve(answer); };
+    $("askTitle").textContent = title; $("askText").textContent = text; $("askYes").textContent = yes; $("askNo").textContent = no;
+    $("askYes").onclick = () => end(true); $("askNo").onclick = () => end(false);
+    d.oncancel = (e) => { e.preventDefault(); end(null); };
+    d.showModal(); $("askYes").focus();
+  });
+}
+/** The key chip, the list of chosen videos and the start button all depend on the keys: paint them again. */
+function keysChip() { renderPicks(); }
+/** With keys of its own the site pays for a few reviews of short videos, and a visitor's keys are for everything
+ *  beyond that. Without them every review needs the visitor's keys. */
 function keysMode() {
+  const f = freeTier();
   $("keysTitle").textContent = needKeys ? "Your API keys" : "Your own API keys (optional)";
   $("keysSub").textContent = needKeys ? "Each review runs on your own model accounts. The keys stay in this browser."
-    : "Reviews run on this site's model accounts, so you need no keys. If a review fails because those accounts are out of credit, enter your own keys here and run it again. Once an OpenRouter key is entered, reviews run on your accounts instead of the site's.";
+    : f ? "The first " + quota.max + " reviews run on Berat's API keys, for videos up to " + f.seconds + " seconds and " + f.megabytes + " MB. A longer video can be cut to its first "
+      + f.seconds + " seconds. For longer or larger videos, or for more reviews, enter your own keys here. Once an OpenRouter key is entered, every review runs on your accounts and none is counted."
+    : "";
   $("keysSummary").textContent = needKeys ? "Enter your keys" : "Enter your own keys";
-  show($("whyPay"), needKeys);
-  if (needKeys || keyOf("orKey") || keyOf("gmKey")) $("keysBox").open = true;
+  $("whyPay").textContent = f ? "This is a take-home project and I pay for the model calls myself. Each review costs several dollars, so my keys cover "
+      + quota.max + " reviews of short videos. Everything beyond that runs on your own model accounts."
+    : "This is a take-home project. I have already spent more than 100 euros of my own money on model calls while building and testing it, and each review costs several dollars, so I cannot pay for further reviews myself.";
+  $("uploadHint").textContent = f ? "Up to 3 videos at once. Berat's API keys cover " + quota.max + " reviews of videos up to " + f.seconds + " seconds and " + f.megabytes
+      + " MB. With your own keys: any number of videos, each up to 5 minutes and 150 MB. A review takes 6 to 15 minutes."
+    : "Up to 3 videos at once, each up to 5 minutes and 150 MB. A review takes 10 to 15 minutes.";
+  if (needKeys || keyOf("orKey") || keyOf("gmKey") || (f && quota.left === 0)) $("keysBox").open = true;
   keysChip();
 }
 function keyMsg(id, cls, text) { const el = $(id); el.className = "keymsg " + cls; el.textContent = text; }
@@ -678,16 +734,17 @@ function loadKeys() {
 
 /* ---------- quota ---------- */
 let quota = null;
-/** Shows how many videos the site has reviewed and how many it will still accept. */
+/** Shows how many reviews the site's own keys have paid for and how many they still will. */
 async function refreshQuota() {
   try {
     const q = await api("/api/limit"); quota = q;
     needKeys = !!q.keysRequired;
     const el = $("quota"); el.innerHTML = ""; el.className = "pill" + (q.left === 0 ? " none" : "");
     // A review that is waiting or running counts as used until it ends; if it fails, its place comes back.
-    el.append("Reviews: ", h("b", { textContent: q.used + " of " + q.max + " used" }), q.running ? " (" + q.running + " running)" : "",
+    el.append("Free reviews: ", h("b", { textContent: q.used + " of " + q.max + " used" }), q.running ? " (" + q.running + " running)" : "",
       " · ", h("b", { textContent: q.left + " left" }));
-    show(el, true); show($("signOut"), !!q.signOut);
+    el.title = "Reviews on this site's own API keys. Reviews on your own keys are not counted.";
+    show(el, !needKeys); show($("signOut"), !!q.signOut);  // without keys of its own the site has no free reviews to count
   } catch (e) { quota = null; /* a local run has no limit, no keys card and no sign-in */ }
   show($("keysCard"), !!quota); keysMode();
 }
@@ -696,8 +753,7 @@ $("signOut").onclick = async () => { try { await fetch(location.origin + "/api/l
 /* ---------- choosing a file ---------- */
 const MAX_SECONDS = 300, MAX_BYTES = 150 * 1024 * 1024;
 const MAX_AT_ONCE = 3;
-let picks = [], currentId = null;  // picks: the videos chosen and not started yet, each { file, seconds }
-const maxPicks = () => Math.min(MAX_AT_ONCE, quota ? quota.left : MAX_AT_ONCE);
+let picks = [], currentId = null;  // picks: the videos chosen and not started yet, each { file, seconds, cap, whole }
 function videoSeconds(file) {
   return new Promise((resolve) => {
     const v = document.createElement("video"), url = URL.createObjectURL(file);
@@ -706,7 +762,7 @@ function videoSeconds(file) {
   });
 }
 function pickError(message) { $("pickErr").textContent = message; show($("pickErr"), !!message); }
-/** Why a file cannot be reviewed, or null. Also returns its length when the browser can read it. */
+/** Why a file cannot be reviewed at all, or null. Also returns its length when the browser can read it. */
 async function checkFile(file) {
   if (file.type && !file.type.startsWith("video/")) return { problem: "is not a video file." };
   if (file.size > MAX_BYTES) return { problem: "is " + (file.size / 1048576).toFixed(0) + " MB. The limit is 150 MB." };
@@ -715,42 +771,85 @@ async function checkFile(file) {
     return { problem: "is " + Math.round(seconds) + " seconds long. The limit is " + MAX_SECONDS + " seconds." };
   return { problem: null, seconds };
 }
+const KEYS_TITLE = "Your own API keys are needed", KEYS_ASK = " please enter your own OpenRouter and Gemini keys.";
+/** Asks about a video that is over what the site's keys cover. True when the visitor wants to enter their own keys. */
+async function askAboutLimits(p) {
+  const f = freeTier();
+  if (!f || ownKeys()) return false;
+  const name = "\u201c" + p.file.name + "\u201d";
+  if (p.file.size > f.bytes) {
+    return await ask(KEYS_TITLE, "Only videos up to " + f.megabytes + " MB are included on Berat's API keys, and " + name + " is "
+      + (p.file.size / 1048576).toFixed(0) + " MB. If you want to test larger videos," + KEYS_ASK, "Enter my keys", "Close") === true;
+  }
+  if (lengthKnown(p) && p.seconds <= f.seconds) return false;
+  const capped = "The review then covers only its first " + f.seconds + " seconds.";
+  const yes = lengthKnown(p)
+    ? await ask("This video is longer than " + f.seconds + " seconds", name + " is " + span(p.seconds) + " long. Would you like to cap the video to "
+        + f.seconds + " seconds? " + capped, "Yes, cap it to " + f.seconds + " seconds", "No")
+    : await ask("Is this video longer than " + f.seconds + " seconds?", "This browser cannot read the length of " + name + ". If it is longer than "
+        + f.seconds + " seconds, would you like to cap it to " + f.seconds + " seconds? " + capped, "Yes, cap it to " + f.seconds + " seconds", "No");
+  const cap = (on) => { p.cap = on; p.whole = !on; renderPicks(); };
+  cap(yes === true);
+  if (yes === true) return false;
+  const keys = await ask(KEYS_TITLE, "Only videos up to " + f.seconds + " seconds are included on Berat's API keys. If you want to test longer videos,"
+    + KEYS_ASK, "Enter my keys", "Cap it to " + f.seconds + " seconds instead");
+  if (keys === false) cap(true);
+  return keys === true;
+}
 async function addFiles(files) {
-  const problems = [];
+  const problems = []; let wantKeys = false, added = 0;
   for (const file of files) {
     if (picks.some((p) => p.file.name === file.name && p.file.size === file.size)) continue;
-    if (picks.length >= maxPicks()) {
-      problems.push(quota && quota.left < MAX_AT_ONCE ? "Only " + quota.left + " review" + (quota.left === 1 ? " is" : "s are") + " left on this demo."
-        : "At most " + MAX_AT_ONCE + " videos can be reviewed at once.");
-      break;
-    }
+    if (picks.length >= MAX_AT_ONCE) { problems.push("At most " + MAX_AT_ONCE + " videos can be reviewed at once."); break; }
     const { problem, seconds } = await checkFile(file);
-    if (problem) problems.push(file.name + " " + problem); else picks.push({ file, seconds });
+    if (problem) { problems.push(file.name + " " + problem); continue; }
+    const pick = { file, seconds, cap: false, whole: false };
+    picks.push(pick); added++; renderPicks();
+    if (await askAboutLimits(pick)) wantKeys = true;
   }
   pickError(problems.join(" ")); renderPicks();
+  // More videos than the site's keys still pay for. Asked once, and not on top of a question about one video.
+  if (added && freeTier() && !ownKeys() && !wantKeys && picks.length > quota.left && !picks.some(freeProblem)) {
+    wantKeys = await ask(KEYS_TITLE, usedUp() + " If you want to review more videos," + KEYS_ASK, "Enter my keys", "Close") === true;
+  }
+  if (wantKeys) showKeys();
 }
 function renderPicks() {
-  const list = $("pickedList"); list.innerHTML = "";
-  picks.forEach((p) => list.append(h("div", { className: "picked" },
-    h("div", null, h("div", { className: "name", textContent: p.file.name }),
-      h("div", { className: "info", textContent: (p.file.size / 1048576).toFixed(1) + " MB" + (p.seconds && isFinite(p.seconds) ? " · " + span(p.seconds) : "") })),
-    h("button", { className: "btn ghost small", type: "button", textContent: "Remove", "aria-label": "Remove " + p.file.name,
-      onclick: () => { picks = picks.filter((x) => x !== p); pickError(""); renderPicks(); } }))));
+  const list = $("pickedList"), f = freeTier(), free = f && !ownKeys(); list.innerHTML = "";
+  picks.forEach((p) => {
+    const why = free ? freeProblem(p) : "", cut = free && p.cap && (isLong(p) || !lengthKnown(p)), size = p.file.size <= (f ? f.bytes : Infinity);
+    const flag = why ? "needs your own keys: " + why : cut ? (isLong(p) ? "" : "if longer, ") + "only the first " + f.seconds + " seconds will be reviewed" : "";
+    list.append(h("div", { className: "picked" },
+      h("div", null, h("div", { className: "name", textContent: p.file.name }),
+        h("div", { className: "info" }, (p.file.size / 1048576).toFixed(1) + " MB" + (lengthKnown(p) ? " · " + span(p.seconds) : ""),
+          flag ? " · " : null, flag ? h("span", { className: "flag", textContent: flag }) : null)),
+      // A video that is only too long can go either way: cut to what the site's keys cover, or whole on the visitor's keys.
+      free && size && (cut || why) ? h("button", { className: "btn ghost small", type: "button", textContent: cut ? "Review all of it" : "Cap to " + f.seconds + " s",
+        onclick: () => { p.cap = !cut; p.whole = cut; renderPicks(); if (cut) showKeys(); } }) : null,
+      h("button", { className: "btn ghost small", type: "button", textContent: "Remove", "aria-label": "Remove " + p.file.name,
+        onclick: () => { picks = picks.filter((x) => x !== p); pickError(""); renderPicks(); } })));
+  });
   $("dropTitle").textContent = picks.length ? "Add another video" : "Drop videos here, or choose files";
   updateStart();
 }
 function updateStart() {
-  const full = quota && quota.left === 0, missingKey = needKeys && !keyOf("orKey");
-  const tooMany = !!quota && picks.length > quota.left;  // a place was taken after these were chosen
-  $("drop").classList.toggle("off", !!full); $("file").disabled = !!full;
-  show($("drop"), picks.length < maxPicks() || !!full);
-  $("startBtn").disabled = !picks.length || full || missingKey || tooMany;
+  const or = keyOf("orKey"), gm = keyOf("gmKey"), f = freeTier(), reason = keysReason();
+  const used = !!f && !or && quota.left === 0;  // every review the site's keys pay for is used
+  const must = !or && (needKeys || !!reason || used), chip = $("keysChip");
+  chip.className = "chip " + (or ? (gm ? "ok" : "accent") : must ? "warn" : "");
+  chip.textContent = or ? (needKeys ? "" : "Your keys will be used: ") + (gm ? "both keys saved in this browser" : "OpenRouter key saved, no Gemini key")
+    : must ? (needKeys || picks.length ? "Needed to start" : "Needed for more reviews") : "Not needed";
+  chip.textContent = chip.textContent[0].toUpperCase() + chip.textContent.slice(1);
+  show($("forget"), !!(or || gm));
+  show($("drop"), picks.length < MAX_AT_ONCE);
+  $("startBtn").disabled = !picks.length || !!reason;
   $("startBtn").textContent = picks.length > 1 ? "Start " + picks.length + " reviews" : "Start review";
-  $("startHint").textContent = full ? "Every review place of this demo is taken."
-    : missingKey ? "Enter your OpenRouter API key below first."
-    : !picks.length ? "Choose a video to start."
-    : tooMany ? "Only " + quota.left + " of this demo's reviews " + (quota.left === 1 ? "is" : "are") + " left. Remove a video."
-    : quota ? "Uses " + picks.length + " of the " + quota.left + " reviews left on this demo." : "";
+  $("startHint").textContent = needKeys && !or ? reason
+    : !picks.length ? (used ? usedUp() + " Enter your own keys below to run more." : "Choose a video to start.")
+    : reason ? reason
+    : !quota ? ""
+    : or ? "Runs on your own API keys."
+    : "Runs on Berat's API keys: uses " + picks.length + " of the " + quota.left + " free reviews left.";
 }
 $("file").onchange = (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) addFiles(files); };
 const drop = $("drop");
@@ -791,7 +890,11 @@ function problemBox(el, warnings, finished) {
 }
 const MARK = { waiting:"", loading:"", done:"✓", rejected:"✕", failed:"✕" };
 const WORD = { waiting:"Waiting", loading:"Running", done:"Done", rejected:"Rejected", failed:"Failed" };
-const FAILED_STORE = "reviewer.failed";
+const FAILED_STORE = "reviewer.failed", CAP_STORE = "reviewer.caps";
+/** The videos the visitor agreed to have cut to what the site's keys cover. Remembered in this tab, so a second try asks for the same. */
+function caps() { try { return JSON.parse(sessionStorage.getItem(CAP_STORE) || "{}") || {}; } catch (e) { return {}; } }
+function rememberCap(id) { try { sessionStorage.setItem(CAP_STORE, JSON.stringify({ ...caps(), [id]: 1 })); } catch (e) {} }
+const capFor = (id) => !!caps()[id];
 let reached = -1, pollRun = 0, failedId = null;  // failedId: an uploaded video whose review failed and can be run again
 try { failedId = sessionStorage.getItem(FAILED_STORE); } catch (e) {}
 
@@ -859,11 +962,12 @@ function putFile(url, file, onProgress) {
 async function startUpload() {
   const one = picks[0];
   if (!one) return;
-  if (needKeys && !keyOf("orKey")) return $("orKey").focus();
+  if (keysReason()) return showKeys();
   view("run"); buildSteps(); reach("upload", "0%");
   try {
     const up = await api("/api/uploads", { method: "POST" });
     currentId = up.id;
+    if (one.cap) rememberCap(up.id);
     await putFile(up.uploadUrl, one.file, (share) => setStep("upload", "loading", Math.round(share * 100) + "%"));
   } catch (e) { return fail(e.message, false); }
   // The video is uploaded: a failure from here on (a wrong key, say) can be run again without uploading it twice.
@@ -875,7 +979,7 @@ async function startReview() {
   failedId = null; try { sessionStorage.removeItem(FAILED_STORE); } catch (e) {}
   reach("queued");
   await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: currentId, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey") }) });
+    body: JSON.stringify({ id: currentId, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey"), cap: capFor(currentId) }) });
   history.replaceState(null, "", "?id=" + currentId);
   refreshQuota(); poll(++pollRun);
 }
@@ -958,6 +1062,7 @@ async function uploadRow(row) {
   try {
     const up = await api("/api/uploads", { method: "POST" });
     row.id = up.id;
+    if (row.cap) rememberCap(up.id);
     await putFile(up.uploadUrl, row.file, (share) => setRow(row, "uploading", UPLOAD_SHARE * share, "Uploading " + Math.round(share * 100) + "%"));
   } catch (e) { return setRow(row, "failed", null, e.message); }
   row.uploaded = true; row.file = null; saveBatch();
@@ -969,7 +1074,7 @@ async function startRow(row) {
   row.width = UPLOAD_SHARE; row.warnings = []; setRow(row, "starting", null, "Starting the review");
   try {
     await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: row.id, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey") }) });
+      body: JSON.stringify({ id: row.id, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey"), cap: capFor(row.id) }) });
     setRow(row, "waiting", null, "Waiting for the review worker");
   } catch (e) { setRow(row, "failed", null, e.message); }
   await refreshQuota();
@@ -1004,8 +1109,8 @@ async function pollBatch(run) {
   if (run === pollRun) setTimeout(() => pollBatch(run), 2000);
 }
 function startBatch() {
-  if (needKeys && !keyOf("orKey")) return $("orKey").focus();
-  batch = picks.map((p) => ({ name: p.file.name, file: p.file, id: null, uploaded: false, state: "uploading", width: 0, text: "" }));
+  if (keysReason()) return showKeys();
+  batch = picks.map((p) => ({ name: p.file.name, file: p.file, cap: !!p.cap, id: null, uploaded: false, state: "uploading", width: 0, text: "" }));
   picks = []; renderPicks();
   try { sessionStorage.removeItem(BATCH_STORE); } catch (e) {}
   history.pushState(null, "", "?batch=1"); route();
@@ -1075,7 +1180,8 @@ function renderResult() {
   $("resTitle").textContent = example ? R.label + " · " + R.title : "Review finished";
   $("resSub").textContent = example
     ? "Models and reasoning levels as tested. " + (R.run_note || "")
-    : "Click a note to jump to that moment in the video.";
+    : (R.review.first_seconds ? "Only the first " + Math.round(R.review.first_seconds) + " seconds of this video were reviewed. " : "")
+      + "Click a note to jump to that moment in the video.";
   const tiles = $("tiles"); tiles.innerHTML = "";
   const up = raised(R.efforts);
   if (example) {

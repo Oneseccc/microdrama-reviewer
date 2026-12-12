@@ -4,19 +4,29 @@ An AI reviewer for short vertical drama episodes. Upload one episode; it returns
 timecode, a category, a one-sentence description and a severity (critical or minor). The issues sit next to the
 video, and clicking one seeks the player to that moment.
 
-**Live:** https://review.theboringit.com (videos up to 5 minutes and 150 MB)
+**Live:** https://review.theboringit.com (three reviews need no keys: videos up to 100 seconds and 100 MB; with your
+own keys, any number of videos up to 5 minutes and 150 MB)
 
-The live site has a sign-in page (one user name and password), and a review runs on one of two sets of model keys. If the Worker has
-the secrets `OPENROUTER_API_KEY` and `GEMINI_API_KEY`, reviews run on those and a visitor needs no keys; the visitor's own
-keys are then the way on when the site's accounts run out of credit. Without those secrets every review needs the visitor's
-own OpenRouter key (required) and Gemini API key (recommended). A visitor's keys are checked with each provider, passed to
-the review in memory and never stored. With no Gemini key, everything runs through OpenRouter, which finds fewer issues.
+The live site has a sign-in page (one user name and password), and a review runs on one of two sets of model keys.
+
+- **The site's own keys** (the Worker secrets `OPENROUTER_API_KEY` and `GEMINI_API_KEY`) pay for `MAX_REVIEWS` (3)
+  reviews, of videos up to `FREE_MAX_SECONDS` (100) long and `FREE_MAX_MB` (100) large. A visitor needs no keys for
+  these. For a longer video the page asks whether to cap it to its first 100 seconds; if the visitor agrees, only
+  that part is reviewed, and the finished review says so.
+- **The visitor's own keys** (OpenRouter required, Gemini recommended) are for everything beyond that: a longer video
+  reviewed whole, a video over 100 MB, and the fourth review onwards. The page says which of these applies and opens
+  the key section. Such reviews are not counted, and their limits are 5 minutes and 150 MB. Once an OpenRouter key
+  is entered, every review runs on the visitor's accounts.
+
+A visitor's keys are checked with each provider, passed to the review in memory and never stored. With no Gemini key,
+everything runs through OpenRouter, which finds fewer issues. Without the two secrets the site has no keys of its own
+and every review needs the visitor's. The limits are enforced on the server: the Worker checks the size and the
+count, and the container measures the length and cuts or refuses the video.
 
 When Google or OpenRouter refuses a call, the page shows what the provider answered, against the step it happened in: while
-the review runs, on the finished review (marked incomplete), and as the reason when no model call went through at all. It also stops
-accepting videos once `MAX_REVIEWS` (3) places are taken. A finished review keeps its place, a review that is waiting or
-running holds one until it ends, and a failed review gives its place back; deleting `limits/reviews.json` in the R2 bucket
-resets the count. Up to three videos can be uploaded together, each with its own progress bar, and the worker reviews
+the review runs, on the finished review (marked incomplete), and as the reason when no model call went through at all. Of the three
+reviews on the site's keys, a finished one keeps its place, one that is waiting or running holds its place until it
+ends, and a failed one gives it back; deleting `limits/reviews.json` in the R2 bucket resets the count. Up to three videos can be uploaded together, each with its own progress bar, and the worker reviews
 `PARALLEL_REVIEWS` (2) of them side by side.
 
 Two more things on the site:
@@ -273,16 +283,16 @@ sequenceDiagram
   B->>W: POST /api/uploads
   W-->>B: id and a presigned PUT address (valid 1 hour)
   B->>S: PUT uploads/{id}/source (the video, straight to storage)
-  B->>W: POST /api/reviews (id, the visitor's keys if any)
+  B->>W: POST /api/reviews (id, the visitor's keys if any, cap agreed or not)
   W->>M: are these keys valid? (free calls)
-  Note over W: takes a place in limits/reviews.json,<br/>refused when every place is held
+  Note over W: on the site's keys, at most 100 MB and one of the<br/>3 places in limits/reviews.json, refused when all are held
   W->>S: write jobs/{id}/job.json (queued)
-  W->>D: POST /jobs (id and keys, in memory only)
+  W->>D: POST /jobs (id and keys, in memory only,<br/>and on the site's keys at most 100 s, cut or refuse)
   D->>C: start the container, wait for GET /health
   D->>C: POST /jobs
   C->>S: read uploads/{id}/source
   loop every stage of the pipeline
-    C->>M: model calls with the visitor's keys
+    C->>M: model calls with the visitor's keys, or the site's
     C->>S: job.json (stage, progress, heartbeat every 15 s)
     B->>W: GET /api/reviews/{id} (every 2 s)
     W->>S: read job.json
@@ -495,7 +505,7 @@ $12.30 and took about 13 minutes (see the cost note under Experiments).
 ## Tests
 
 ```bash
-uv run pytest            # 122 tests, no network or model calls
+uv run pytest            # 143 tests, no network or model calls
 cd worker && npm test    # Worker helpers
 ```
 
@@ -509,7 +519,8 @@ cd worker
 npm install
 npx wrangler r2 bucket create microdrama-reviewer
 npx wrangler r2 bucket cors set microdrama-reviewer --file cors.json
-npx wrangler secret put R2_ACCOUNT_ID        # also R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (no model keys: visitors bring their own)
+npx wrangler secret put R2_ACCOUNT_ID        # also R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+npx wrangler secret put OPENROUTER_API_KEY   # optional, with GEMINI_API_KEY: the site's own keys, for the free reviews
 npx wrangler secret put AUTH_USER            # sign-in for the site; also AUTH_PASSWORD
 openssl rand -hex 32 | npx wrangler secret put SESSION_SECRET   # signs the sessions. Without all three, nobody gets in
 npx wrangler deploy                          # needs Docker running to build the container image
@@ -672,7 +683,7 @@ The same list is on the site, under "How it works".
 <details>
 <summary><b>A review takes minutes and costs dollars</b></summary>
 
-**Why:** The live run of an 87-second episode took 6 min 30 s and cost about $4.50. An upload can be up to 150 MB and 5 minutes long.
+**Why:** The live run of an 87-second episode took 6 min 30 s and cost about $4.50. The site's own keys therefore pay for three reviews of videos up to 100 seconds and 100 MB; with a visitor's own keys an upload can be up to 150 MB and 5 minutes long.
 
 **How it could be added:** Google's Flex tier (half the Standard price, slower), fewer fact-sheet calls, the cheaper mode that is already in the code, and reviewing only the shots that changed since the last cut.
 

@@ -1,7 +1,7 @@
 import { AwsClient } from "aws4fetch";
 import type { LoginGuard } from "./guard";
-import { addressKey, blockLength, credentialsMatch, guardMessage, jobView, LOGIN_TRIES, newSession, parseRange, placesUsed,
-  raisedEfforts, SESSION_COOKIE, SESSION_SECONDS, sessionValid, signingSecret, takePlace, type GuardAnswer } from "./lib";
+import { addressKey, blockLength, credentialsMatch, freeLimits, guardMessage, jobView, leavePlace, LOGIN_TRIES, newSession,
+  parseRange, placesUsed, raisedEfforts, SESSION_COOKIE, SESSION_SECONDS, sessionValid, signingSecret, takePlace, type GuardAnswer } from "./lib";
 
 export { LoginGuard } from "./guard";
 export { ReviewRunner } from "./runner";
@@ -34,9 +34,13 @@ export interface Env {
   LOGIN_BLOCK_HOURS?: string;
   /** Part of the name wrong sign-ins are counted under. Changing it lifts every block and forgets every wrong try. */
   LOGIN_BLOCKS_VERSION?: string;
+  /** How many reviews the site's own keys pay for. Reviews on a visitor's keys are not counted. */
   MAX_REVIEWS: string;
-  /** The site's own model keys (secrets). Optional: with them a visitor needs no keys, and their own keys are
-   *  the way on when the site's accounts run out. Without them every review needs the visitor's keys. */
+  /** What a video may be for a review on the site's own keys. Optional: 100 seconds and 100 MB without them. */
+  FREE_MAX_SECONDS?: string;
+  FREE_MAX_MB?: string;
+  /** The site's own model keys (secrets). Optional: with them the first reviews of short videos need no keys, and
+   *  a visitor's own keys are for everything beyond that. Without them every review needs the visitor's keys. */
   OPENROUTER_API_KEY?: string;
   GEMINI_API_KEY?: string;
 }
@@ -44,7 +48,8 @@ export interface Env {
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 const ID = /^[0-9a-f-]{8,64}$/;
 
-const LIMIT_MESSAGE = "Every review place of this demo is taken. A place comes back only if a running review fails.";
+const limitMessage = (max: number) =>
+  `The ${max} ${max === 1 ? "review" : "reviews"} on this site's keys are used. Enter your own API keys to run more.`;
 
 const JSON_TYPE = { httpMetadata: { contentType: "application/json" } };
 
@@ -217,7 +222,10 @@ export default {
     try {
       if (path === "/api/limit" && request.method === "GET") {
         const { used, running } = await placesUsed(env.BUCKET, Date.now()), max = maxReviews(env);
-        return json({ used, running, max, left: Math.max(0, max - used), keysRequired: !env.OPENROUTER_API_KEY, signOut: true });
+        // used, max, left: the reviews the site's own keys pay for. free: what a video may be for one of them.
+        const free = freeLimits(env.FREE_MAX_SECONDS, env.FREE_MAX_MB);
+        return json({ used, running, max, left: Math.max(0, max - used), keysRequired: !env.OPENROUTER_API_KEY,
+          free: { seconds: free.seconds, megabytes: free.megabytes, bytes: free.bytes }, signOut: true });
       }
       if (path === "/api/keys/check" && request.method === "POST") {
         const body = (await request.json()) as { openrouterKey?: string; geminiKey?: string };
@@ -238,12 +246,13 @@ export default {
         return json(await object.json());
       }
       if (path === "/api/uploads" && request.method === "POST") {
-        if ((await placesUsed(env.BUCKET, Date.now())).used >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
+        // Whether a review may run is decided when it is started: only then is it known whose keys pay for it.
         const id = crypto.randomUUID();
         return json({ id, uploadUrl: await presignedUpload(env, id) });
       }
       if (path === "/api/reviews" && request.method === "POST") {
-        const body = (await request.json()) as { id?: string; openrouterKey?: string; geminiKey?: string; efforts?: unknown };
+        const body = (await request.json()) as { id?: string; openrouterKey?: string; geminiKey?: string; efforts?: unknown;
+          cap?: unknown };
         const openrouterKey = (body.openrouterKey ?? "").trim();
         const geminiKey = (body.geminiKey ?? "").trim();
         const id = body.id ?? "";
@@ -260,14 +269,23 @@ export default {
         const state = existing ? jobView(existing, Date.now()).status : "failed";
         if (state === "failed") {
           // A visitor's own keys are passed on in memory and never written anywhere. With no OpenRouter key from
-          // the visitor the review runs on the site's keys, if it has any.
+          // the visitor the review runs on the site's keys, if it has any: those pay for a few reviews of short videos.
+          const free = freeLimits(env.FREE_MAX_SECONDS, env.FREE_MAX_MB);
           if (!openrouterKey && !env.OPENROUTER_API_KEY) return json({ error: "Enter your OpenRouter API key to run a review." }, 400);
           if (openrouterKey.length > 300 || geminiKey.length > 300) return json({ error: "That key is too long." }, 400);
           if (openrouterKey) {
             const problem = await keyProblem(openrouterKey, geminiKey);
             if (problem) return json({ error: problem }, 400);
+            await leavePlace(env.BUCKET, id);  // this video may have failed earlier on the site's keys
+          } else {
+            if (head.size > free.bytes) {
+              return json({ error: `The file is larger than ${free.megabytes} MB, the most this site's keys cover. `
+                + "Enter your own API keys to review it.", needKeys: true }, 413);
+            }
+            if (!(await takePlace(env.BUCKET, id, maxReviews(env), Date.now))) {
+              return json({ error: limitMessage(maxReviews(env)), needKeys: true }, 403);
+            }
           }
-          if (!(await takePlace(env.BUCKET, id, maxReviews(env), Date.now))) return json({ error: LIMIT_MESSAGE }, 403);
           const record = (status: string, error: string | null) => env.BUCKET.put(`jobs/${id}/job.json`, JSON.stringify({
             id, status, stage: "", progress: 0, heartbeat: Date.now() / 1000, review: null, error }), JSON_TYPE);
           await record("queued", null);
@@ -276,8 +294,11 @@ export default {
             const r = await runner(env).fetch("http://runner/jobs", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
+              // On the site's keys a review covers the start of a video. A longer one is cut to that if the
+              // visitor agreed (cap), and refused by the container otherwise: only it can measure the length.
               body: JSON.stringify({ id, mode: "best", openrouter_key: openrouterKey, gemini_key: geminiKey,
-                efforts: levels.efforts }),
+                efforts: levels.efforts,
+                ...(openrouterKey ? {} : { free_seconds: free.seconds, cut: body.cap === true }) }),
             });
             started = r.ok;
           } catch (error) {
