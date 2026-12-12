@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
-import { addressKey, blockLength, credentialsMatch, guardLook, guardMessage, guardStep, jobView, LOGIN_TRIES, newSession,
-  parseRange, raisedEfforts, SESSION_COOKIE, sessionValid, signingSecret, TESTED_EFFORTS, type GuardState } from "../src/lib";
+import { addressKey, blockLength, credentialsMatch, guardLook, guardMessage, guardStep, jobView, LOGIN_TRIES,
+  newSession, parseRange, placeState, placesUsed, raisedEfforts, readPlaces, SESSION_COOKIE, sessionValid,
+  signingSecret, takePlace, TESTED_EFFORTS, type GuardState } from "../src/lib";
 
 test("stale running job is reported failed", () => {
   const v = jobView({ id: "a", status: "running", stage: "verify", progress: 0.8, heartbeat: 1000, review: null, error: null },
@@ -177,4 +178,120 @@ test("without the session secret, a long enough one, or the site's sign-in detai
   expect(signingSecret("r".repeat(64), "microdrama", "")).toBe("");
   const cookie = `${SESSION_COOKIE}=${await newSession("microdrama pw", 1_800_000_000_000, 600)}`;
   expect(await sessionValid(cookie, signingSecret(undefined, "microdrama", "pw"), 1_800_000_000_000)).toBe(false);
+});
+
+const NOW = 2_000_000_000_000; // milliseconds
+const job = (status: string, secondsAgo: number) =>
+  ({ id: "a", status, stage: "", progress: 0, heartbeat: (NOW - secondsAgo * 1000) / 1000, review: null, error: null });
+
+test("a finished review keeps its place and a failed one gives it back", () => {
+  const place = { id: "a", at: NOW - 600_000 };
+  expect(placeState(place, job("done", 500), NOW)).toBe("done");
+  expect(placeState(place, job("failed", 500), NOW)).toBe("free");
+});
+
+test("a review that is waiting or running holds one place until it ends", () => {
+  const place = { id: "a", at: NOW - 600_000 };
+  expect(placeState(place, job("queued", 5), NOW)).toBe("running");
+  expect(placeState(place, job("running", 20), NOW)).toBe("running");
+  // the worker stopped writing: the page reports that review failed, so the place is free again
+  expect(placeState(place, job("running", 200), NOW)).toBe("free");
+});
+
+test("a place taken a moment ago counts before the review's record is written", () => {
+  expect(placeState({ id: "a", at: NOW - 2_000 }, null, NOW)).toBe("running");
+  expect(placeState({ id: "a", at: NOW - 200_000 }, null, NOW)).toBe("free");
+  // a failed video started again: the record in storage is still the old failure
+  const old = job("failed", 900);
+  expect(placeState({ id: "a", at: NOW - 2_000, seen: old.heartbeat }, old, NOW)).toBe("running");
+  // the new review failed at once, whatever the worker's clock says: its record is a different one
+  expect(placeState({ id: "a", at: NOW - 2_000, seen: old.heartbeat }, job("failed", 30), NOW)).toBe("free");
+});
+
+test("places are read from the new record and from the older list of ids", () => {
+  expect(readPlaces({ places: [{ id: "a", at: 5, seen: 3 }, { id: "b", at: 6 }, { id: 7 }, null] }))
+    .toEqual([{ id: "a", at: 5, seen: 3 }, { id: "b", at: 6, seen: null }]);
+  expect(readPlaces({ ids: ["a", "b"] })).toEqual([{ id: "a", at: 0 }, { id: "b", at: 0 }]);
+  expect(readPlaces(null)).toEqual([]);
+  // an older place has no time; its review's record decides alone
+  expect(placeState({ id: "a", at: 0 }, job("failed", 900), NOW)).toBe("free");
+  expect(placeState({ id: "a", at: 0 }, job("done", 900), NOW)).toBe("done");
+});
+
+/** Enough of an R2 bucket for the limit: objects with a version, and a write that can be made conditional. */
+function fakeBucket(start: Record<string, unknown> = {}) {
+  const objects = new Map<string, { text: string; etag: string }>();
+  let version = 0;
+  const set = (key: string, value: unknown) => objects.set(key, { text: JSON.stringify(value), etag: "v" + ++version });
+  for (const [key, value] of Object.entries(start)) set(key, value);
+  const bucket = {
+    conditionalWrites: 0,
+    beforePut: null as null | (() => void),
+    async get(key: string) {
+      const o = objects.get(key);
+      return o ? { etag: o.etag, json: async () => JSON.parse(o.text) } : null;
+    },
+    async put(key: string, text: string, options?: { onlyIf?: { etagMatches?: string } }) {
+      const hook = bucket.beforePut; bucket.beforePut = null; hook?.();
+      const want = options?.onlyIf?.etagMatches;
+      if (want) { bucket.conditionalWrites++; if (objects.get(key)?.etag !== want) return null; }
+      objects.set(key, { text, etag: "v" + ++version });
+      return {};
+    },
+  };
+  return { bucket: bucket as any, set, read: (key: string) => JSON.parse(objects.get(key)!.text), state: bucket };
+}
+const setJob = (b: ReturnType<typeof fakeBucket>, id: string, status: string, secondsAgo: number) =>
+  b.set(`jobs/${id}/job.json`, { ...job(status, secondsAgo), id });
+
+test("places fill up to the limit and the next video is refused", async () => {
+  const b = fakeBucket();
+  for (const id of ["v1", "v2", "v3"]) {
+    expect(await takePlace(b.bucket, id, 3, () => NOW)).toBe(true);
+    setJob(b, id, "queued", 0);
+  }
+  expect(await placesUsed(b.bucket, NOW)).toEqual({ used: 3, running: 3 });
+  expect(await takePlace(b.bucket, "v4", 3, () => NOW)).toBe(false);
+});
+
+test("a running review counts as one place, a finished one keeps it and a failed one frees it", async () => {
+  const b = fakeBucket();
+  for (const id of ["v1", "v2", "v3"]) { await takePlace(b.bucket, id, 3, () => NOW); setJob(b, id, "running", 5); }
+  setJob(b, "v1", "done", 5);
+  expect(await placesUsed(b.bucket, NOW)).toEqual({ used: 3, running: 2 });
+  setJob(b, "v2", "failed", 5);
+  expect(await placesUsed(b.bucket, NOW)).toEqual({ used: 2, running: 1 });
+  expect(await takePlace(b.bucket, "v4", 3, () => NOW)).toBe(true);  // takes the place the failed review gave back
+  expect(b.read("limits/reviews.json").places.map((p: any) => p.id)).toEqual(["v1", "v3", "v4"]);
+});
+
+test("starting a failed video again uses one place, not two", async () => {
+  const b = fakeBucket();
+  await takePlace(b.bucket, "v1", 3, () => NOW - 600_000);
+  setJob(b, "v1", "failed", 500);
+  expect(await takePlace(b.bucket, "v1", 3, () => NOW)).toBe(true);
+  expect(b.read("limits/reviews.json").places).toEqual([{ id: "v1", at: NOW, seen: (NOW - 500_000) / 1000 }]);
+  expect(await placesUsed(b.bucket, NOW + 1000)).toEqual({ used: 1, running: 1 });  // counted before its new record is written
+});
+
+test("the older list of started ids still counts, minus the reviews that failed", async () => {
+  const b = fakeBucket({ "limits/reviews.json": { ids: ["v1", "v2", "v3"] } });
+  setJob(b, "v1", "done", 9000); setJob(b, "v2", "failed", 9000); setJob(b, "v3", "running", 9000);  // v3: a worker that died
+  expect(await placesUsed(b.bucket, NOW)).toEqual({ used: 1, running: 0 });
+});
+
+test("two visitors cannot take the last place together", async () => {
+  const b = fakeBucket();
+  await takePlace(b.bucket, "v1", 2, () => NOW); setJob(b, "v1", "running", 1);
+  // while v2's write is on its way, another visitor takes the last place
+  b.state.beforePut = () => { b.set("limits/reviews.json", { places: [{ id: "v1", at: NOW, seen: null }, { id: "other", at: NOW, seen: null }] }); };
+  expect(await takePlace(b.bucket, "v2", 2, () => NOW)).toBe(false);
+  expect(b.read("limits/reviews.json").places.map((p: any) => p.id)).toEqual(["v1", "other"]);
+  expect(b.state.conditionalWrites).toBe(1);
+});
+
+test("the reasons a provider gave are passed on to the page", () => {
+  const said = ["defects: Google 429: Your prepayment credits are depleted."];
+  expect(jobView({ id: "a", status: "running", heartbeat: NOW / 1000, warnings: said }, NOW).warnings).toEqual(said);
+  expect(jobView({ id: "a", status: "running", heartbeat: NOW / 1000 }, NOW).warnings).toEqual([]);
 });

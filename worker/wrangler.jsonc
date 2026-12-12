@@ -29,6 +29,7 @@
     "LOGIN_BLOCK_HOURS": "24",
     // Change this value to lift every block and forget every wrong try.
     "LOGIN_BLOCKS_VERSION": "1",
+    "PARALLEL_REVIEWS": "2",
     "BACKEND": "google",
     "DEFECT_STRATEGY": "native",
     "LIPSYNC_STRATEGY": "native"

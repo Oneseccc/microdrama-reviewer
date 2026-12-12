@@ -174,7 +174,7 @@ class GoogleLLM(LLM):
                     if kind != "retry":
                         raise LLMError(last, retryable=kind == "fallback") from exc
                 except Exception as exc:  # network errors
-                    last = f"connection error: {exc.__class__.__name__}"
+                    last = f"Google connection error: {exc.__class__.__name__}"
                 else:
                     usage = resp.usage_metadata
                     tokens_in = int(getattr(usage, "prompt_token_count", 0) or 0)

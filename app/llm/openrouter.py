@@ -78,6 +78,16 @@ def build_body(*, model, prompt, schema, images, video_path: Path | None, audio,
     }
 
 
+def said(r: httpx.Response) -> str:
+    """The provider's own error text, shortened. It is shown to the person whose review failed."""
+    try:
+        error = r.json().get("error", {})
+        msg = error.get("message", r.text) if isinstance(error, dict) else error
+    except (json.JSONDecodeError, AttributeError):
+        msg = r.text
+    return str(msg or "no message")[:200]
+
+
 class OpenRouterLLM(LLM):
     backend = "openrouter"
 
@@ -151,27 +161,24 @@ class OpenRouterLLM(LLM):
             try:
                 r = await self._client.post(URL, json=body, headers={"Authorization": f"Bearer {self.api_key}"})
             except httpx.HTTPError as exc:
-                last = f"connection error: {exc.__class__.__name__}"
+                last = f"OpenRouter connection error: {exc.__class__.__name__}"
             else:
                 if r.status_code == 200:
                     data = r.json()
                     if "error" in data and "choices" not in data:
-                        last = str(data["error"].get("message", data["error"]))[:200]
+                        last = "OpenRouter: " + str(data["error"].get("message", data["error"]))[:200]
                         code = data["error"].get("code")
                         if code not in (408, 429, 500, 502, 503, 504):
                             raise LLMError(last, retryable=False)
                     else:
                         return data
                 elif r.status_code == 402:
-                    raise LLMError("out of credits", retryable=True)
+                    # The account or the key's spending limit cannot pay for the call. OpenRouter's own words say which.
+                    raise LLMError(f"OpenRouter 402 (out of credits): {said(r)}", retryable=True)
                 elif r.status_code in (408, 429) or r.status_code >= 500:
-                    last, code = f"HTTP {r.status_code}", r.status_code
+                    last, code = f"OpenRouter {r.status_code}: {said(r)}", r.status_code
                 else:
-                    try:
-                        msg = r.json().get("error", {}).get("message", r.text)
-                    except json.JSONDecodeError:
-                        msg = r.text
-                    raise LLMError(f"HTTP {r.status_code}: {str(msg)[:200]}", retryable=False)
+                    raise LLMError(f"OpenRouter {r.status_code}: {said(r)}", retryable=False)
             if code == 429 and self._hold.refused(refusals):
                 refusals += 1  # waited for in _hold.wait(); does not use up an attempt
                 continue

@@ -6,16 +6,23 @@ video, and clicking one seeks the player to that moment.
 
 **Live:** https://review.theboringit.com (videos up to 5 minutes and 150 MB)
 
-The live site has a sign-in page (one user name and password), and each review runs on the visitor's own OpenRouter
-key (required) and Gemini API key (recommended). The keys are checked with each provider, passed to the review in
-memory and never stored. With no Gemini key, everything runs through OpenRouter, which finds fewer issues. It also stops
-accepting videos after `MAX_REVIEWS` (3) have been reviewed; deleting `limits/reviews.json` in the R2 bucket resets the count.
+The live site has a sign-in page (one user name and password), and a review runs on one of two sets of model keys. If the Worker has
+the secrets `OPENROUTER_API_KEY` and `GEMINI_API_KEY`, reviews run on those and a visitor needs no keys; the visitor's own
+keys are then the way on when the site's accounts run out of credit. Without those secrets every review needs the visitor's
+own OpenRouter key (required) and Gemini API key (recommended). A visitor's keys are checked with each provider, passed to
+the review in memory and never stored. With no Gemini key, everything runs through OpenRouter, which finds fewer issues.
+
+When Google or OpenRouter refuses a call, the page shows what the provider answered, against the step it happened in: while
+the review runs, on the finished review (marked incomplete), and as the reason when no model call went through at all. It also stops
+accepting videos once `MAX_REVIEWS` (3) places are taken. A finished review keeps its place, a review that is waiting or
+running holds one until it ends, and a failed review gives its place back; deleting `limits/reviews.json` in the R2 bucket
+resets the count. Up to three videos can be uploaded together, each with its own progress bar, and the worker reviews
+`PARALLEL_REVIEWS` (2) of them side by side.
 
 Two more things on the site:
 
-- **Models and reasoning.** The page lists every model step with the reasoning level it was tested with. A visitor
-  can raise a step's level, never lower it, and cannot change a model; the Worker and the pipeline both refuse
-  anything else. The levels a review ran with are stored with its result.
+- **Current setup.** The page lists every model step with its model and the reasoning level it was tested with. These
+  are fixed: the page offers no way to change them. The levels a review ran with are stored with its result.
 - **Tested episodes.** The three reference episodes can be opened with the reviewer's notes next to the strategists'
   notes, the matches between them (strict or lenient) and a timeline of both. The videos and notes are internal
   material: they live only in the private R2 bucket behind the sign-in, never in this repository.
@@ -219,11 +226,11 @@ sequenceDiagram
   B->>W: POST /api/uploads
   W-->>B: id and a presigned PUT address (valid 1 hour)
   B->>S: PUT uploads/{id}/source (the video, straight to storage)
-  B->>W: POST /api/reviews (id, keys, raised reasoning levels)
+  B->>W: POST /api/reviews (id, the visitor's keys if any)
   W->>M: are these keys valid? (free calls)
-  Note over W: refuses levels below the tested ones,<br/>checks the limit in limits/reviews.json
+  Note over W: takes a place in limits/reviews.json,<br/>refused when every place is held
   W->>S: write jobs/{id}/job.json (queued)
-  W->>D: POST /jobs (id, keys and levels, in memory only)
+  W->>D: POST /jobs (id and keys, in memory only)
   D->>C: start the container, wait for GET /health
   D->>C: POST /jobs
   C->>S: read uploads/{id}/source
@@ -280,7 +287,7 @@ Why these choices:
 - **Claude as frame verifier.** A different model family from the proposer, so it does not share the proposer's
   blind spots.
 - **Low reasoning for seeing, medium for comparing and judging.** High reasoning was tested and rejected, so these
-  levels are the defaults. The site lets a visitor raise them (see above). Because high reasoning ran out of output
+  levels are the defaults, and the site runs every review with them. Because high reasoning ran out of output
   allowance in the test, a call at high now gets a larger allowance (32,768 tokens on Gemini instead of 16,000);
   that change has not been run against a model.
 

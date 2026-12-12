@@ -1,7 +1,7 @@
 import { AwsClient } from "aws4fetch";
 import type { LoginGuard } from "./guard";
-import { addressKey, blockLength, credentialsMatch, guardMessage, jobView, LOGIN_TRIES, newSession, parseRange,
-  raisedEfforts, SESSION_COOKIE, SESSION_SECONDS, sessionValid, signingSecret, type GuardAnswer } from "./lib";
+import { addressKey, blockLength, credentialsMatch, guardMessage, jobView, LOGIN_TRIES, newSession, parseRange, placesUsed,
+  raisedEfforts, SESSION_COOKIE, SESSION_SECONDS, sessionValid, signingSecret, takePlace, type GuardAnswer } from "./lib";
 
 export { LoginGuard } from "./guard";
 export { ReviewRunner } from "./runner";
@@ -21,6 +21,8 @@ export interface Env {
   /** Model calls each provider gets at one time. Optional: without them the pipeline's own defaults apply. */
   GOOGLE_CONCURRENCY?: string;
   OPENROUTER_CONCURRENCY?: string;
+  /** Reviews the container works on at one time. Optional: without it the container's own default applies. */
+  PARALLEL_REVIEWS?: string;
   KEEP_WARM: string;
   AUTH_USER: string;
   AUTH_PASSWORD: string;
@@ -31,20 +33,24 @@ export interface Env {
   /** Part of the name wrong sign-ins are counted under. Changing it lifts every block and forgets every wrong try. */
   LOGIN_BLOCKS_VERSION?: string;
   MAX_REVIEWS: string;
+  /** The site's own model keys (secrets). Optional: with them a visitor needs no keys, and their own keys are
+   *  the way on when the site's accounts run out. Without them every review needs the visitor's keys. */
+  OPENROUTER_API_KEY?: string;
+  GEMINI_API_KEY?: string;
 }
 
 const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
 const ID = /^[0-9a-f-]{8,64}$/;
 
-const LIMIT_KEY = "limits/reviews.json";
-const LIMIT_MESSAGE = "This demo has reached its limit of reviewed videos.";
+const LIMIT_MESSAGE = "Every review place of this demo is taken. A place comes back only if a running review fails.";
 
-/** Ids of every video a review was started for. Deleting the object in R2 resets the count. */
-async function startedIds(env: Env): Promise<string[]> {
-  const object = await env.BUCKET.get(LIMIT_KEY);
-  const data = object ? ((await object.json()) as { ids?: string[] }) : null;
-  return Array.isArray(data?.ids) ? data.ids : [];
+const JSON_TYPE = { httpMetadata: { contentType: "application/json" } };
+
+async function readJob(env: Env, id: string): Promise<any | null> {
+  const object = await env.BUCKET.get(`jobs/${id}/job.json`);
+  return object ? await object.json() : null;
 }
+
 const maxReviews = (env: Env) => {
   const n = Number(env.MAX_REVIEWS);
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; // a missing or broken setting accepts nothing
@@ -66,8 +72,9 @@ async function checkKeys(openrouterKey: string, geminiKey: string): Promise<KeyC
       } else if (r.ok) {
         const data = ((await r.json()) as { data?: { limit_remaining?: unknown } }).data;
         const left = typeof data?.limit_remaining === "number" ? data.limit_remaining : null;
-        out.openrouter = { ok: true, message: left === null ? "Key accepted."
-          : `Key accepted. Spending limit left on this key: $${left.toFixed(2)}.` };
+        out.openrouter = left !== null && left <= 0
+          ? { ok: false, message: "OpenRouter accepted the key, but its spending limit is used up ($0.00 left). Raise the limit or use another key." }
+          : { ok: true, message: left === null ? "Key accepted." : `Key accepted. Spending limit left on this key: $${left.toFixed(2)}.` };
       } else {
         await r.body?.cancel();
         out.openrouter.message = "OpenRouter could not be reached to check the key.";
@@ -207,8 +214,8 @@ export default {
     }
     try {
       if (path === "/api/limit" && request.method === "GET") {
-        const used = (await startedIds(env)).length, max = maxReviews(env);
-        return json({ used, max, left: Math.max(0, max - used), keysRequired: true, signOut: true });
+        const { used, running } = await placesUsed(env.BUCKET, Date.now()), max = maxReviews(env);
+        return json({ used, running, max, left: Math.max(0, max - used), keysRequired: !env.OPENROUTER_API_KEY, signOut: true });
       }
       if (path === "/api/keys/check" && request.method === "POST") {
         const body = (await request.json()) as { openrouterKey?: string; geminiKey?: string };
@@ -229,7 +236,7 @@ export default {
         return json(await object.json());
       }
       if (path === "/api/uploads" && request.method === "POST") {
-        if ((await startedIds(env)).length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
+        if ((await placesUsed(env.BUCKET, Date.now())).used >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
         const id = crypto.randomUUID();
         return json({ id, uploadUrl: await presignedUpload(env, id) });
       }
@@ -245,30 +252,41 @@ export default {
         const head = await env.BUCKET.head(`uploads/${id}/source`);
         if (!head) return json({ error: "Upload not found." }, 400);
         if (head.size > MAX_UPLOAD_BYTES) return json({ error: "The file is larger than 150 MB." }, 413);
-        const existing = await env.BUCKET.get(`jobs/${id}/job.json`);
-        const existingJob = existing ? ((await existing.json()) as any) : null;
-        if (!existingJob || existingJob.status !== "done") {
-          // Reviews run on the visitor's own keys. They are passed on in memory and never written anywhere.
-          if (!openrouterKey) return json({ error: "Enter your OpenRouter API key to run a review." }, 400);
+        const existing = await readJob(env, id);
+        // A finished review is only opened again. One that is waiting or running is left alone: asking twice
+        // must not put its record back to "waiting". Anything else (new, or failed) is started.
+        const state = existing ? jobView(existing, Date.now()).status : "failed";
+        if (state === "failed") {
+          // A visitor's own keys are passed on in memory and never written anywhere. With no OpenRouter key from
+          // the visitor the review runs on the site's keys, if it has any.
+          if (!openrouterKey && !env.OPENROUTER_API_KEY) return json({ error: "Enter your OpenRouter API key to run a review." }, 400);
           if (openrouterKey.length > 300 || geminiKey.length > 300) return json({ error: "That key is too long." }, 400);
-          const problem = await keyProblem(openrouterKey, geminiKey);
-          if (problem) return json({ error: problem }, 400);
-          const ids = await startedIds(env);
-          if (!ids.includes(id)) { // running the same video again does not use another place
-            if (ids.length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
-            await env.BUCKET.put(LIMIT_KEY, JSON.stringify({ ids: [...ids, id] }),
-              { httpMetadata: { contentType: "application/json" } });
+          if (openrouterKey) {
+            const problem = await keyProblem(openrouterKey, geminiKey);
+            if (problem) return json({ error: problem }, 400);
           }
-          await env.BUCKET.put(`jobs/${id}/job.json`, JSON.stringify({
-            id, status: "queued", stage: "", progress: 0, heartbeat: Date.now() / 1000, review: null, error: null,
-          }), { httpMetadata: { contentType: "application/json" } });
-          const r = await runner(env).fetch("http://runner/jobs", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id, mode: "best", openrouter_key: openrouterKey, gemini_key: geminiKey,
-              efforts: levels.efforts }),
-          });
-          if (!r.ok) return json({ error: "The review worker could not start. Please try again." }, 503);
+          if (!(await takePlace(env.BUCKET, id, maxReviews(env), Date.now))) return json({ error: LIMIT_MESSAGE }, 403);
+          const record = (status: string, error: string | null) => env.BUCKET.put(`jobs/${id}/job.json`, JSON.stringify({
+            id, status, stage: "", progress: 0, heartbeat: Date.now() / 1000, review: null, error }), JSON_TYPE);
+          await record("queued", null);
+          let started = false;
+          try {
+            const r = await runner(env).fetch("http://runner/jobs", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ id, mode: "best", openrouter_key: openrouterKey, gemini_key: geminiKey,
+                efforts: levels.efforts }),
+            });
+            started = r.ok;
+          } catch (error) {
+            console.error(error);
+          }
+          if (!started) {
+            // Recorded as failed, so the place this review took is given back at once.
+            const message = "The review worker could not start. Please try again.";
+            await record("failed", message);
+            return json({ error: message }, 503);
+          }
         }
         return json({ id });
       }
@@ -277,9 +295,9 @@ export default {
         const id = m[1];
         if (m[2] === "/video") return serveObject(env, `jobs/${id}/proxy.mp4`, "video/mp4", request);
         if (m[3]) return serveObject(env, `jobs/${id}/evidence/${m[3]}`, "image/jpeg", request);
-        const object = await env.BUCKET.get(`jobs/${id}/job.json`);
-        if (!object) return json({ error: "Not found." }, 404);
-        return json(jobView(await object.json(), Date.now()));
+        const job = await readJob(env, id);
+        if (!job) return json({ error: "Not found." }, 404);
+        return json(jobView(job, Date.now()));
       }
       if (path.startsWith("/api/")) return json({ error: "Not found." }, 404);
       return page(env, request);

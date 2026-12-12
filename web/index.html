@@ -99,17 +99,13 @@
   .stepwhat { color:var(--muted); font-size:13px; }
   .model { display:inline-flex; gap:6px; align-items:center; font-size:13.5px; white-space:nowrap; color:var(--muted); }
   .model svg { flex:none; opacity:.7; }
-  .seg { display:inline-flex; background:var(--soft); border:1px solid var(--line); border-radius:9px; padding:2px; gap:2px; }
-  .seg button { position:relative; background:none; border:0; color:var(--ink); padding:4px 10px; border-radius:7px; font-size:13px; font-weight:550; }
-  .seg button[aria-pressed="true"] { background:var(--accent); color:var(--accent-ink); }
-  .seg button[disabled] { color:var(--muted); opacity:.45; text-decoration:line-through; cursor:not-allowed; }
-  .seg button.tested::after { content:""; position:absolute; left:50%; bottom:-1px; width:4px; height:4px; margin-left:-2px; border-radius:50%;
-                              background:currentColor; opacity:.75; }
-  .seg.read button { cursor:default; }
-  .legend { font-size:13px; color:var(--muted); margin-top:12px; }
   .notice { margin-top:14px; border-radius:12px; padding:12px 14px; font-size:14px; background:var(--minorbg); color:var(--ink); }
   .notice strong { color:var(--minor); }
   .notice ul { margin:6px 0 0; padding-left:18px; }
+  .notice li { overflow-wrap:anywhere; }
+  .notice .advice { margin-top:8px; font-weight:600; }
+  details.keys > summary { cursor:pointer; font-weight:600; margin-top:14px; }
+  .vrow .why { font-size:13px; color:var(--crit); margin-top:4px; overflow-wrap:anywhere; }
   @media (max-width:700px) {
     .steps-table thead { display:none; }
     .steps-table tr { display:grid; grid-template-columns:1fr auto; gap:4px 10px; padding:10px 0; border-bottom:1px solid var(--line); }
@@ -126,6 +122,7 @@
   .drop strong { display:block; font-size:15.5px; }
   .drop span { color:var(--muted); font-size:13.5px; }
   .picked { margin-top:14px; display:flex; gap:12px; align-items:center; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .picked + .picked { margin-top:8px; }
   .picked .name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .picked .info { color:var(--muted); font-size:13px; }
   .picked > div { min-width:0; flex:1; }
@@ -136,6 +133,15 @@
   /* progress */
   .track { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:14px 0 4px; }
   .track > i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
+  .vrow { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:12px; }
+  .vrow .top { display:flex; gap:10px; align-items:center; }
+  .vrow .name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1; }
+  .vrow .track { margin:10px 0 6px; }
+  .vrow .state { font-size:13.5px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .vrow.done .track > i { background:var(--ok); }
+  .vrow.failed .track > i { background:var(--crit); }
+  .vrow.failed .state { color:var(--crit); }
+  a.btn { text-decoration:none; display:inline-block; }
   #steps { list-style:none; margin:12px 0 0; padding:0; columns:300px; column-gap:36px; }
   #steps li { break-inside:avoid; display:flex; gap:10px; align-items:center; padding:5px 0; color:var(--muted); min-width:0; }
   #steps .dot { width:18px; height:18px; flex:none; border-radius:50%; border:2px solid var(--line); display:grid; place-items:center;
@@ -282,24 +288,45 @@
   <section id="home" class="narrow" hidden>
     <div class="hero">
       <h1>Review a microdrama episode</h1>
-      <p>Upload one episode and get a list of timecoded notes on character consistency, continuity, visual defects,
+      <p>Upload an episode and get a list of timecoded notes on character consistency, continuity, visual defects,
         audio and story. Click a note and the player jumps to that moment.</p>
       <p id="seeTested" hidden><button class="link" id="seeTestedBtn" type="button" style="padding-left:0; color:var(--accent); font-weight:600">
         See three tested episodes next to the strategists' notes &rarr;</button></p>
     </div>
 
+    <div class="card" id="uploadCard">
+      <div class="head"><span class="num">1</span><h2>Episode</h2></div>
+      <p class="sub" id="uploadHint">Up to 3 videos at once, each up to 5 minutes and 150 MB. A review takes 10 to 15 minutes.</p>
+      <label class="drop" id="drop">
+        <input id="file" type="file" accept="video/*" multiple style="position:absolute; opacity:0; width:1px; height:1px">
+        <strong id="dropTitle">Drop videos here, or choose files</strong>
+        <span>MP4, MOV or WebM</span>
+      </label>
+      <div id="pickedList"></div>
+      <p class="err" id="pickErr" role="alert" hidden></p>
+      <div class="startrow">
+        <button class="btn" id="startBtn" type="button" disabled>Start review</button>
+        <span class="hint" id="startHint" style="margin:0"></span>
+      </div>
+      <div class="row" id="resume" style="margin-top:12px" hidden>
+        <span class="hint" id="resumeText" style="margin:0"></span>
+        <button class="btn ghost small" id="resumeBtn" type="button"></button>
+      </div>
+    </div>
+
     <div class="card" id="keysCard" hidden>
-      <div class="head"><span class="num">1</span><h2>Your API keys</h2><span class="grow"></span><span id="keysChip" class="chip">Not entered</span></div>
-      <p class="sub">Each review runs on your own model accounts. The keys stay in this browser.</p>
-      <details class="why" open>
-        <summary>Why do I need my own keys?</summary>
-        <p>This is a take-home project. I have already spent more than 100 euros of my own money on model calls while
-          building and testing it, and each review costs several dollars, so I cannot pay for further reviews myself.
-          A review of a 90-second episode costs roughly $6 to $9 on your accounts; a 3-minute one roughly $10 to $13.</p>
-        <p>Your keys are sent over HTTPS, used only for the review you start, and never stored on the server or written
-          to any log. They are remembered in this browser only, so you enter them once; "Forget my keys" removes them.
-          You can set a spending limit on a key, and delete it afterwards.</p>
-      </details>
+      <div class="head"><span class="num">2</span><h2 id="keysTitle">Your API keys</h2><span class="grow"></span><span id="keysChip" class="chip">Not entered</span></div>
+      <p class="sub" id="keysSub"></p>
+      <details class="keys" id="keysBox">
+        <summary id="keysSummary">Enter your own keys</summary>
+        <div class="why">
+          <p id="whyPay">This is a take-home project. I have already spent more than 100 euros of my own money on model calls while
+            building and testing it, and each review costs several dollars, so I cannot pay for further reviews myself.</p>
+          <p>A review of a 90-second episode costs roughly $6 to $9 on your accounts; a 3-minute one roughly $10 to $13.
+            Your keys are sent over HTTPS, used only for the reviews you start, and never stored on the server or written
+            to any log. They are remembered in this browser only, so you enter them once; "Forget my keys" removes them.
+            You can set a spending limit on a key, and delete it afterwards.</p>
+        </div>
       <div class="fields">
         <div>
           <label for="orKey">OpenRouter <span class="tag">required</span></label>
@@ -323,38 +350,13 @@
         <button class="btn ghost small" id="forget" type="button" hidden>Forget my keys</button>
         <span class="hint" style="margin:0">Checking is free: it only asks each provider whether the key is valid.</span>
       </div>
+      </details>
     </div>
 
     <div class="card" id="levelsCard">
-      <div class="head"><span class="num" id="levelsNum">2</span><h2>Models and reasoning</h2><span class="grow"></span><span id="levelsChip" class="chip ok">Tested settings</span></div>
-      <p class="sub">Every step uses the model it was tested with; the models cannot be changed. You can give a step more
-        reasoning than it was tested with, never less.</p>
-      <div class="row" style="margin-top:14px">
-        <button class="btn ghost small" id="useTested" type="button">Use tested settings</button>
-        <button class="btn ghost small" id="allHigh" type="button">Set everything to high</button>
-      </div>
+      <div class="head"><h2>Current setup</h2><span class="grow"></span><span class="chip ok">Tested settings</span></div>
+      <p class="sub">Every step runs with the model and the reasoning level it was tested with. These are fixed.</p>
       <table class="steps-table" id="levels"><thead><tr><th>Step</th><th>Model</th><th>Reasoning</th></tr></thead><tbody></tbody></table>
-      <p class="legend">The dot marks the level every published result was measured with. Levels below it are locked.</p>
-      <div class="notice" id="raisedNote" hidden></div>
-    </div>
-
-    <div class="card" id="uploadCard">
-      <div class="head"><span class="num" id="uploadNum">3</span><h2>Episode</h2></div>
-      <p class="sub" id="uploadHint">One video file, up to 5 minutes and 150 MB. The review takes 10 to 15 minutes.</p>
-      <label class="drop" id="drop">
-        <input id="file" type="file" accept="video/*" style="position:absolute; opacity:0; width:1px; height:1px">
-        <strong>Drop a video here, or choose a file</strong>
-        <span>MP4, MOV or WebM</span>
-      </label>
-      <div class="picked" id="picked" hidden>
-        <div><div class="name" id="pickedName"></div><div class="info" id="pickedInfo"></div></div>
-        <button class="btn ghost small" id="unpick" type="button">Remove</button>
-      </div>
-      <p class="err" id="pickErr" role="alert" hidden></p>
-      <div class="startrow">
-        <button class="btn" id="startBtn" type="button" disabled>Start review</button>
-        <span class="hint" id="startHint" style="margin:0"></span>
-      </div>
     </div>
   </section>
 
@@ -422,11 +424,24 @@
         <div class="track"><i id="fill"></i></div>
         <ol id="steps"></ol>
       </details>
+      <div class="notice" id="runProblems" role="status" hidden></div>
       <p id="runErr" class="err" role="alert" hidden></p>
+      <p id="runAdvice" class="hint" hidden></p>
       <div class="row" style="margin-top:12px">
         <button class="btn" id="retry" type="button" hidden>Run again</button>
         <button class="btn ghost" id="backHome" type="button" hidden>Back to the start</button>
       </div>
+    </div>
+  </section>
+
+  <!-- Several videos at once: one row and one progress bar per video -->
+  <section id="batch" class="narrow" hidden>
+    <div class="card">
+      <div class="head"><h2>Your videos</h2><span class="grow"></span><span id="batchHead" class="chip"></span></div>
+      <p class="sub">Each video is uploaded and reviewed on its own. Reviews run side by side; when every slot of the
+        review worker is busy, the next video waits for a free one. Keep this tab open until the uploads are done.</p>
+      <div id="batchRows"></div>
+      <div class="row" style="margin-top:16px"><button class="btn ghost" id="batchHome" type="button">Back to the start</button></div>
     </div>
   </section>
 
@@ -476,76 +491,30 @@ async function api(path, options) {
   if (!r.ok) {
     let m = "Request failed (" + r.status + ")";
     try { const j = await r.json(); m = (typeof j.error === "string" && j.error) || (typeof j.detail === "string" && j.detail) || m; } catch (e) {}
-    throw new Error(m);
+    throw Object.assign(new Error(m), { status: r.status });
   }
   return r.json();
 }
 
 /* ---------- models and reasoning ---------- */
 const STEPS_MODEL = JSON.parse($("model-steps").textContent);
-const LEVELS = ["low", "medium", "high"];
 const TESTED = Object.fromEntries(STEPS_MODEL.map((s) => [s.key, s.tested]));
-const LEVELS_STORE = "reviewer.efforts";
-/** Measured outcomes of raising a step, shown when a visitor raises it. Nothing here is an estimate. */
-const RAISED_FACTS = {
-  scene_critic: "Scene critic on high was tested once: the model spent its whole output allowance on reasoning, 16 of 22 calls returned nothing, and the step cost about $23 instead of about $3. The allowance for high has been doubled since; that fix has not been run.",
-  consistency: "Character and set comparison on high was tested together with a stronger frame verifier: one more lenient match on one episode, four more notes written, at a higher cost.",
-};
-let efforts = { ...TESTED };
-
-function loadLevels() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(LEVELS_STORE) || "{}");
-    for (const [k, v] of Object.entries(saved)) if (k in TESTED && LEVELS.indexOf(v) >= LEVELS.indexOf(TESTED[k])) efforts[k] = v;
-  } catch (e) {}
-}
+try { localStorage.removeItem("reviewer.efforts"); } catch (e) {}  // levels could once be raised here; they are fixed now
 const raised = (levels) => STEPS_MODEL.filter((s) => (levels[s.key] || s.tested) !== s.tested);
-/** Only the steps raised above their tested level are sent; the server fills in the rest and refuses anything lower. */
-const raisedOnly = () => Object.fromEntries(raised(efforts).map((s) => [s.key, efforts[s.key]]));
 
-function levelRows(tbody, levels, editable) {
+/** One row per step: what it does, its model and its reasoning level. Nothing here can be changed. */
+function levelRows(tbody, levels) {
   tbody.innerHTML = "";
   STEPS_MODEL.forEach((s) => {
-    const seg = h("div", { className: "seg" + (editable ? "" : " read"), role: "group", "aria-label": "Reasoning for " + s.name });
-    LEVELS.forEach((level) => {
-      const locked = LEVELS.indexOf(level) < LEVELS.indexOf(s.tested), on = (levels[s.key] || s.tested) === level;
-      if (!editable && !on && !(level === s.tested)) return;
-      const b = h("button", { type: "button", textContent: level, "aria-pressed": String(on), disabled: locked,
-        className: level === s.tested ? "tested" : "",
-        title: locked ? "Below the tested level" : level === s.tested ? "The tested level" : "Above the tested level" });
-      if (editable) b.onclick = () => { efforts[s.key] = level; saveLevels(); };
-      else b.tabIndex = -1;
-      seg.append(b);
-    });
+    const used = levels[s.key] || s.tested;
     const model = h("span", { className: "model" }); model.innerHTML = LOCK; model.append(s.model);
     tbody.append(h("tr", null,
       h("td", null, h("div", { className: "stepname", textContent: s.name }), h("div", { className: "stepwhat", textContent: s.what })),
-      h("td", null, model), h("td", null, seg)));
+      h("td", null, model),
+      h("td", null, h("span", { className: "chip" + (used === s.tested ? "" : " warn"),
+        textContent: used + (used === s.tested ? "" : " (tested with " + s.tested + ")") }))));
   });
 }
-function saveLevels() {
-  try { const r = raisedOnly(); Object.keys(r).length ? localStorage.setItem(LEVELS_STORE, JSON.stringify(r)) : localStorage.removeItem(LEVELS_STORE); } catch (e) {}
-  renderLevels();
-}
-function renderLevels() {
-  levelRows($("levels").tBodies[0], efforts, true);
-  const up = raised(efforts), chip = $("levelsChip"), note = $("raisedNote");
-  chip.className = "chip " + (up.length ? "warn" : "ok");
-  chip.textContent = up.length ? up.length + (up.length === 1 ? " step" : " steps") + " above tested" : "Tested settings";
-  show(note, up.length > 0);
-  if (up.length) {
-    note.innerHTML = "";
-    note.append(h("strong", { textContent: "These settings are above what was tested." }),
-      " More reasoning costs more and takes longer. In the one full test with raised levels the review cost about three times as much (about $26.80 against $8.90) and found the same number of reference notes.");
-    const facts = up.map((s) => RAISED_FACTS[s.key]).filter(Boolean);
-    const untested = up.filter((s) => !RAISED_FACTS[s.key]).map((s) => s.name);
-    const ul = h("ul", null, facts.map((f) => h("li", { textContent: f })));
-    if (untested.length) ul.append(h("li", { textContent: "Never run above the tested level: " + untested.join("; ") + "." }));
-    note.append(ul);
-  }
-}
-$("useTested").onclick = () => { efforts = { ...TESTED }; saveLevels(); };
-$("allHigh").onclick = () => { for (const k of Object.keys(efforts)) efforts[k] = "high"; saveLevels(); };
 
 /* ---------- keys ---------- */
 let needKeys = false;
@@ -553,10 +522,23 @@ const KEY_FIELDS = { orKey: "reviewer.openrouterKey", gmKey: "reviewer.geminiKey
 const keyOf = (id) => $(id).value.trim();
 function keysChip() {
   const or = keyOf("orKey"), gm = keyOf("gmKey"), chip = $("keysChip");
-  chip.className = "chip " + (or ? (gm ? "ok" : "accent") : "");
-  chip.textContent = or ? (gm ? "Both keys saved in this browser" : "OpenRouter key saved; no Gemini key") : "Not entered";
+  chip.className = "chip " + (or ? (gm ? "ok" : "accent") : needKeys ? "warn" : "");
+  chip.textContent = or ? (needKeys ? "" : "Your keys will be used: ") + (gm ? "both keys saved in this browser" : "OpenRouter key saved, no Gemini key")
+    : needKeys ? "Needed to start" : "Not needed";
+  chip.textContent = chip.textContent[0].toUpperCase() + chip.textContent.slice(1);
   show($("forget"), !!(or || gm));
   updateStart();
+}
+/** With keys of its own the site pays for a review and a visitor's keys are the way on when its accounts run dry.
+ *  Without them every review needs the visitor's keys. */
+function keysMode() {
+  $("keysTitle").textContent = needKeys ? "Your API keys" : "Your own API keys (optional)";
+  $("keysSub").textContent = needKeys ? "Each review runs on your own model accounts. The keys stay in this browser."
+    : "Reviews run on this site's model accounts, so you need no keys. If a review fails because those accounts are out of credit, enter your own keys here and run it again. Once an OpenRouter key is entered, reviews run on your accounts instead of the site's.";
+  $("keysSummary").textContent = needKeys ? "Enter your keys" : "Enter your own keys";
+  show($("whyPay"), needKeys);
+  if (needKeys || keyOf("orKey") || keyOf("gmKey")) $("keysBox").open = true;
+  keysChip();
 }
 function keyMsg(id, cls, text) { const el = $(id); el.className = "keymsg " + cls; el.textContent = text; }
 /** Keys are remembered in this browser (localStorage) so they are typed once; "Forget my keys" removes them. */
@@ -598,18 +580,20 @@ async function refreshQuota() {
     const q = await api("/api/limit"); quota = q;
     needKeys = !!q.keysRequired;
     const el = $("quota"); el.innerHTML = ""; el.className = "pill" + (q.left === 0 ? " none" : "");
-    el.append("Reviews: ", h("b", { textContent: q.used + " of " + q.max + " used" }), " · ", h("b", { textContent: q.left + " left" }));
+    // A review that is waiting or running counts as used until it ends; if it fails, its place comes back.
+    el.append("Reviews: ", h("b", { textContent: q.used + " of " + q.max + " used" }), q.running ? " (" + q.running + " running)" : "",
+      " · ", h("b", { textContent: q.left + " left" }));
     show(el, true); show($("signOut"), !!q.signOut);
   } catch (e) { quota = null; /* a local run has no limit, no keys card and no sign-in */ }
-  show($("keysCard"), needKeys);
-  $("levelsNum").textContent = needKeys ? "2" : "1"; $("uploadNum").textContent = needKeys ? "3" : "2";
-  updateStart();
+  show($("keysCard"), !!quota); keysMode();
 }
 $("signOut").onclick = async () => { try { await fetch(location.origin + "/api/logout", { method: "POST" }); } catch (e) {} location.href = "/login"; };
 
 /* ---------- choosing a file ---------- */
 const MAX_SECONDS = 300, MAX_BYTES = 150 * 1024 * 1024;
-let chosen = null, currentId = null;
+const MAX_AT_ONCE = 3;
+let picks = [], currentId = null;  // picks: the videos chosen and not started yet, each { file, seconds }
+const maxPicks = () => Math.min(MAX_AT_ONCE, quota ? quota.left : MAX_AT_ONCE);
 function videoSeconds(file) {
   return new Promise((resolve) => {
     const v = document.createElement("video"), url = URL.createObjectURL(file);
@@ -618,40 +602,57 @@ function videoSeconds(file) {
   });
 }
 function pickError(message) { $("pickErr").textContent = message; show($("pickErr"), !!message); }
-async function pick(file) {
-  pickError(""); chosen = null; show($("picked"), false);
-  if (file) {
-    if (file.type && !file.type.startsWith("video/")) pickError("That is not a video file.");
-    else if (file.size > MAX_BYTES) pickError("The file is " + (file.size / 1048576).toFixed(0) + " MB. The limit is 150 MB.");
-    else {
-      const seconds = await videoSeconds(file);
-      if (seconds !== null && isFinite(seconds) && seconds > MAX_SECONDS)
-        pickError("This video is " + Math.round(seconds) + " seconds long. The limit is " + MAX_SECONDS + " seconds.");
-      else {
-        chosen = { file, seconds };
-        $("pickedName").textContent = file.name;
-        $("pickedInfo").textContent = (file.size / 1048576).toFixed(1) + " MB" + (seconds && isFinite(seconds) ? " · " + span(seconds) : "");
-        show($("picked"), true);
-      }
+/** Why a file cannot be reviewed, or null. Also returns its length when the browser can read it. */
+async function checkFile(file) {
+  if (file.type && !file.type.startsWith("video/")) return { problem: "is not a video file." };
+  if (file.size > MAX_BYTES) return { problem: "is " + (file.size / 1048576).toFixed(0) + " MB. The limit is 150 MB." };
+  const seconds = await videoSeconds(file);
+  if (seconds !== null && isFinite(seconds) && seconds > MAX_SECONDS)
+    return { problem: "is " + Math.round(seconds) + " seconds long. The limit is " + MAX_SECONDS + " seconds." };
+  return { problem: null, seconds };
+}
+async function addFiles(files) {
+  const problems = [];
+  for (const file of files) {
+    if (picks.some((p) => p.file.name === file.name && p.file.size === file.size)) continue;
+    if (picks.length >= maxPicks()) {
+      problems.push(quota && quota.left < MAX_AT_ONCE ? "Only " + quota.left + " review" + (quota.left === 1 ? " is" : "s are") + " left on this demo."
+        : "At most " + MAX_AT_ONCE + " videos can be reviewed at once.");
+      break;
     }
+    const { problem, seconds } = await checkFile(file);
+    if (problem) problems.push(file.name + " " + problem); else picks.push({ file, seconds });
   }
-  show($("drop"), !chosen); updateStart();
+  pickError(problems.join(" ")); renderPicks();
+}
+function renderPicks() {
+  const list = $("pickedList"); list.innerHTML = "";
+  picks.forEach((p) => list.append(h("div", { className: "picked" },
+    h("div", null, h("div", { className: "name", textContent: p.file.name }),
+      h("div", { className: "info", textContent: (p.file.size / 1048576).toFixed(1) + " MB" + (p.seconds && isFinite(p.seconds) ? " · " + span(p.seconds) : "") })),
+    h("button", { className: "btn ghost small", type: "button", textContent: "Remove", "aria-label": "Remove " + p.file.name,
+      onclick: () => { picks = picks.filter((x) => x !== p); pickError(""); renderPicks(); } }))));
+  $("dropTitle").textContent = picks.length ? "Add another video" : "Drop videos here, or choose files";
+  updateStart();
 }
 function updateStart() {
   const full = quota && quota.left === 0, missingKey = needKeys && !keyOf("orKey");
+  const tooMany = !!quota && picks.length > quota.left;  // a place was taken after these were chosen
   $("drop").classList.toggle("off", !!full); $("file").disabled = !!full;
-  $("startBtn").disabled = !chosen || full || missingKey;
-  $("startHint").textContent = full ? "This demo has reached its limit of reviewed videos."
-    : missingKey ? "Enter your OpenRouter API key first."
-    : !chosen ? "Choose a video to start."
-    : quota ? "Uses 1 of the " + quota.left + " reviews left on this demo." : "";
+  show($("drop"), picks.length < maxPicks() || !!full);
+  $("startBtn").disabled = !picks.length || full || missingKey || tooMany;
+  $("startBtn").textContent = picks.length > 1 ? "Start " + picks.length + " reviews" : "Start review";
+  $("startHint").textContent = full ? "Every review place of this demo is taken."
+    : missingKey ? "Enter your OpenRouter API key below first."
+    : !picks.length ? "Choose a video to start."
+    : tooMany ? "Only " + quota.left + " of this demo's reviews " + (quota.left === 1 ? "is" : "are") + " left. Remove a video."
+    : quota ? "Uses " + picks.length + " of the " + quota.left + " reviews left on this demo." : "";
 }
-$("file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) pick(f); };
-$("unpick").onclick = () => pick(null);
+$("file").onchange = (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) addFiles(files); };
 const drop = $("drop");
 ["dragenter", "dragover"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
-drop.addEventListener("drop", (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f && !$("file").disabled) pick(f); });
+drop.addEventListener("drop", (e) => { const files = e.dataTransfer ? [...e.dataTransfer.files] : []; if (files.length && !$("file").disabled) addFiles(files); });
 
 /* ---------- running a review ---------- */
 const STEPS = [["upload","Upload the video"], ["queued","Start the review worker"],
@@ -661,10 +662,34 @@ const STEPS = [["upload","Upload the video"], ["queued","Start the review worker
   ["first_viewer","Watch as a first-time viewer"], ["consistency","Compare characters and sets across shots"],
   ["defects","Inspect frames for defects"], ["lipsync","Check lip-sync"], ["verify","Double-check every finding"],
   ["finalize","Write the notes"], ["saving","Save results"]];
-const ORDER = STEPS.map((s) => s[0]);
+const ORDER = STEPS.map((s) => s[0]), STEP_NAME = Object.fromEntries(STEPS);
+
+/** A warning is "step: what the provider said", or a sentence about the whole review. */
+function problemParts(warning) {
+  const at = warning.indexOf(": "), key = at > 0 ? warning.slice(0, at) : "";
+  return ORDER.includes(key) ? { key, text: warning.slice(at + 2) } : { key: "", text: warning };
+}
+/** What to do when a provider says the account cannot pay. Empty for any other kind of failure. */
+function advice(texts) {
+  if (!/\b402\b|credit|billing|prepay|payment|insufficient|spending limit|quota|budget/i.test(texts.join(" "))) return "";
+  return keyOf("orKey") ? "The provider says the account behind your key cannot pay for the call. Add credit or raise the key's spending limit, then run the review again."
+    : needKeys ? "" : "The site's model account cannot pay for the call. Enter your own API keys on the start page, then run the review again.";
+}
+/** Lists in `el` why steps failed, in the providers' own words. */
+function problemBox(el, warnings, finished) {
+  el.innerHTML = ""; show(el, warnings.length > 0);
+  if (!warnings.length) return;
+  el.append(h("strong", { textContent: finished === "failed" ? "The review failed." : finished ? "This review is incomplete." : "Some steps are failing." }),
+    " What the model providers answered:",
+    h("ul", null, warnings.map((w) => { const p = problemParts(w); return h("li", null, p.key ? h("b", { textContent: STEP_NAME[p.key] + ": " }) : null, p.text); })));
+  const tip = advice(warnings);
+  if (tip) el.append(h("div", { className: "advice", textContent: tip }));
+}
 const MARK = { waiting:"", loading:"", done:"✓", rejected:"✕", failed:"✕" };
 const WORD = { waiting:"Waiting", loading:"Running", done:"Done", rejected:"Rejected", failed:"Failed" };
-let reached = -1, pollRun = 0;
+const FAILED_STORE = "reviewer.failed";
+let reached = -1, pollRun = 0, failedId = null;  // failedId: an uploaded video whose review failed and can be run again
+try { failedId = sessionStorage.getItem(FAILED_STORE); } catch (e) {}
 
 function buildSteps() {
   const ol = $("steps"); ol.innerHTML = ""; reached = -1;
@@ -674,7 +699,7 @@ function buildSteps() {
     setStep(key, "waiting");
   });
   $("runBox").open = true; $("fill").style.width = "0"; $("runHead").textContent = "";
-  show($("runErr"), false); show($("retry"), false); show($("backHome"), false);
+  show($("runErr"), false); show($("runAdvice"), false); show($("runProblems"), false); show($("retry"), false); show($("backHome"), false);
 }
 function setStep(key, state, note) {
   const li = $("step-" + key); if (!li) return;
@@ -712,32 +737,41 @@ function fail(message, canRetry) {
   setStep(ORDER[Math.max(0, reached)], "failed");
   $("runHead").textContent = "failed";
   $("runErr").textContent = message; show($("runErr"), true); show($("retry"), !!canRetry); show($("backHome"), true);
+  const tip = $("runProblems").hidden ? advice([message]) : "";  // the list of reasons carries its own advice
+  $("runAdvice").textContent = tip; show($("runAdvice"), !!tip);
+  if (canRetry && currentId) { failedId = currentId; try { sessionStorage.setItem(FAILED_STORE, currentId); } catch (e) {} }
+}
+/** Sends one file to its upload address and reports how much has gone, as a share from 0 to 1. */
+function putFile(url, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("PUT", url); x.setRequestHeader("Content-Type", "video/mp4");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => (x.status >= 200 && x.status < 300) ? resolve() : reject(new Error("Upload failed (" + x.status + ")"));
+    x.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
+    x.send(file);
+  });
 }
 async function startUpload() {
-  if (!chosen) return;
+  const one = picks[0];
+  if (!one) return;
   if (needKeys && !keyOf("orKey")) return $("orKey").focus();
   view("run"); buildSteps(); reach("upload", "0%");
   try {
     const up = await api("/api/uploads", { method: "POST" });
     currentId = up.id;
-    await new Promise((resolve, reject) => {
-      const x = new XMLHttpRequest();
-      x.open("PUT", up.uploadUrl); x.setRequestHeader("Content-Type", "video/mp4");
-      x.upload.onprogress = (e) => { if (e.lengthComputable) setStep("upload", "loading", Math.round(e.loaded / e.total * 100) + "%"); };
-      x.onload = () => (x.status >= 200 && x.status < 300) ? resolve() : reject(new Error("Upload failed (" + x.status + ")"));
-      x.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
-      x.send(chosen.file);
-    });
+    await putFile(up.uploadUrl, one.file, (share) => setStep("upload", "loading", Math.round(share * 100) + "%"));
   } catch (e) { return fail(e.message, false); }
   // The video is uploaded: a failure from here on (a wrong key, say) can be run again without uploading it twice.
   try { await startReview(); } catch (e) { fail(e.message, true); }
 }
 async function startReview() {
   if (!$("steps").children.length) buildSteps();
-  show($("runErr"), false); show($("retry"), false); show($("backHome"), false);
+  show($("runErr"), false); show($("runAdvice"), false); show($("runProblems"), false); show($("retry"), false); show($("backHome"), false);
+  failedId = null; try { sessionStorage.removeItem(FAILED_STORE); } catch (e) {}
   reach("queued");
   await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: currentId, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey"), efforts: raisedOnly() }) });
+    body: JSON.stringify({ id: currentId, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey") }) });
   history.replaceState(null, "", "?id=" + currentId);
   refreshQuota(); poll(++pollRun);
 }
@@ -746,18 +780,148 @@ async function poll(run) {
   try {
     const job = await api("/api/reviews/" + currentId);
     if (run !== pollRun) return;
-    if (job.status === "done") return showReview(job.review);
-    if (job.status === "failed") { if (!showStages(job) && ORDER.includes(job.stage)) reach(job.stage); return fail(job.error || "The review failed.", true); }
+    problemBox($("runProblems"), job.warnings || [], job.status === "failed" && "failed");
+    // The counter is read again when a review ends: a finished one stops being "running", a failed one frees its place.
+    if (job.status === "done") { refreshQuota(); return showReview(job.review); }
+    if (job.status === "failed") { refreshQuota(); if (!showStages(job) && ORDER.includes(job.stage)) reach(job.stage); return fail(job.error || "The review failed.", true); }
     if (job.status === "queued" || !showStages(job)) reach(job.status === "queued" || !ORDER.includes(job.stage) ? "queued" : job.stage);
   } catch (e) { if (reached < ORDER.indexOf("queued")) reach("queued"); }
   setTimeout(() => poll(run), 2000);
 }
-$("startBtn").onclick = startUpload;
+$("startBtn").onclick = () => picks.length > 1 ? startBatch() : startUpload();
 $("retry").onclick = () => {
   if (needKeys && !keyOf("orKey")) { go(""); return $("orKey").focus(); }
   buildSteps(); startReview().catch((e) => fail(e.message, true));
 };
 $("backHome").onclick = () => go("");
+/** On the start page: the way back to a review that failed, or to the videos in progress, after entering keys. */
+function showResume() {
+  const rows = batch.length, on = rows || failedId;
+  show($("resume"), !!on); if (!on) return;
+  $("resumeText").textContent = rows ? "You have " + rows + (rows === 1 ? " video" : " videos") + " in progress or finished." : "Your last review failed. The video is still uploaded.";
+  $("resumeBtn").textContent = rows ? "Back to your videos" : "Run it again";
+  $("resumeBtn").onclick = rows ? () => go("?batch=1") : () => {
+    if (needKeys && !keyOf("orKey")) return $("orKey").focus();
+    history.pushState(null, "", "?id=" + failedId); pollRun++; currentId = failedId;
+    view("run"); buildSteps(); startReview().catch((e) => fail(e.message, true));
+  };
+}
+
+/* ---------- several videos at once: one row and one bar per video ---------- */
+const BATCH_STORE = "reviewer.batch", UPLOAD_SHARE = 15;  // the upload fills the first 15% of a bar, the review the rest
+const ACTIVE = ["uploading", "starting", "waiting", "running"];
+let batch = [];  // { name, file, id, uploaded, state, width, text } and the row's elements
+let startLine = Promise.resolve();  // reviews are asked for one after another, so each is counted before the next
+
+const barAt = (steps) => UPLOAD_SHARE + (100 - UPLOAD_SHARE) * steps / ORDER.length;
+function rowEl(row) {
+  row.fill = h("i");
+  row.bar = h("div", { className: "track", role: "progressbar", "aria-label": "Progress of " + row.name, "aria-valuemin": "0", "aria-valuemax": "100" }, row.fill);
+  row.label = h("div", { className: "state" }); row.why = h("div", { className: "why" });
+  row.again = h("button", { className: "btn ghost small", type: "button", textContent: "Run again",
+    onclick: () => { startLine = startLine.then(() => startRow(row)); } });
+  row.open = h("a", { className: "btn small", target: "_blank", rel: "noopener", textContent: "Open review" });
+  row.el = h("div", null, h("div", { className: "top" }, h("div", { className: "name", textContent: row.name }), row.again, row.open), row.bar, row.label, row.why);
+  paint(row);
+  return row.el;
+}
+function paint(row) {
+  if (!row.el) return;
+  row.el.className = "vrow " + row.state;
+  row.fill.style.width = row.width + "%"; row.bar.setAttribute("aria-valuenow", String(Math.round(row.width)));
+  row.label.textContent = row.text;
+  const said = row.warnings || [], tip = advice(row.state === "failed" ? [row.text, ...said] : said);
+  row.why.textContent = (said.length ? said.length + (said.length === 1 ? " problem: " : " problems, the first: ") + problemParts(said[0]).text + " " : "") + tip;
+  show(row.why, !!row.why.textContent);
+  show(row.again, row.state === "failed" && row.uploaded);
+  show(row.open, row.state === "done"); if (row.id) row.open.href = "?id=" + row.id;
+  const count = (states) => batch.filter((r) => states.includes(r.state)).length;
+  const active = count(ACTIVE), done = count(["done"]), failed = count(["failed"]);
+  $("batchHead").textContent = [active && active + " in progress", done && done + " done", failed && failed + " failed"].filter(Boolean).join(" · ");
+  $("batchHead").className = "chip " + (active ? "accent" : failed ? "bad" : "ok");
+}
+/** A bar never moves back, except when a review is started again. */
+function setRow(row, state, width, text) {
+  row.state = state; row.text = text;
+  if (width !== null) row.width = Math.min(100, Math.max(row.width, width));
+  paint(row);
+}
+function saveBatch() {
+  try { sessionStorage.setItem(BATCH_STORE, JSON.stringify(batch.filter((r) => r.uploaded).map((r) => ({ id: r.id, name: r.name })))); } catch (e) {}
+}
+async function uploadRow(row) {
+  setRow(row, "uploading", 0, "Uploading 0%");
+  try {
+    const up = await api("/api/uploads", { method: "POST" });
+    row.id = up.id;
+    await putFile(up.uploadUrl, row.file, (share) => setRow(row, "uploading", UPLOAD_SHARE * share, "Uploading " + Math.round(share * 100) + "%"));
+  } catch (e) { return setRow(row, "failed", null, e.message); }
+  row.uploaded = true; row.file = null; saveBatch();
+  setRow(row, "starting", UPLOAD_SHARE, "Uploaded. Starting the review");
+  startLine = startLine.then(() => startRow(row));
+}
+async function startRow(row) {
+  if (needKeys && !keyOf("orKey")) return setRow(row, "failed", null, "Enter your OpenRouter API key on the start page, then run this again.");
+  row.width = UPLOAD_SHARE; row.warnings = []; setRow(row, "starting", null, "Starting the review");
+  try {
+    await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: row.id, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey") }) });
+    setRow(row, "waiting", null, "Waiting for the review worker");
+  } catch (e) { setRow(row, "failed", null, e.message); }
+  await refreshQuota();
+}
+/** Shows on a row what the review worker reports for its video. */
+function showRow(row, job) {
+  row.warnings = (job.status === "done" ? (job.review || {}).warnings : job.warnings) || [];
+  if (job.status === "done") {
+    const n = ((job.review || {}).issues || []).length;
+    setRow(row, "done", 100, "Done · " + n + (n === 1 ? " note" : " notes") + (row.warnings.length ? " · incomplete" : "")); return refreshQuota();
+  }
+  if (job.status === "failed") { setRow(row, "failed", null, job.error || "The review failed."); return refreshQuota(); }
+  if (job.status === "queued") return setRow(row, "waiting", barAt(1), "Waiting for a free slot on the review worker");
+  const stages = Object.entries(job.stages || {}).filter(([key]) => ORDER.includes(key));
+  if (!stages.length) return setRow(row, "running", barAt(2), "Preparing the video");
+  const over = stages.filter(([, st]) => st === "done" || st === "failed").length;
+  const on = stages.filter(([, st]) => st === "running").map(([key]) => STEP_NAME[key]);
+  const now = job.stage === "saving" && over === stages.length ? "Save results"
+    : on.slice(0, 2).join(", ") + (on.length > 2 ? " and " + (on.length - 2) + " more" : "");
+  setRow(row, "running", barAt(3 + over), (3 + over) + " of " + ORDER.length + " steps done" + (now ? " · " + now : ""));
+}
+async function pollBatch(run) {
+  if (run !== pollRun) return;
+  await Promise.all(batch.filter((r) => r.state === "waiting" || r.state === "running").map(async (row) => {
+    try {
+      const job = await api("/api/reviews/" + row.id);
+      if (run === pollRun && (row.state === "waiting" || row.state === "running")) showRow(row, job);
+    } catch (e) {
+      if (e.status === 404 && run === pollRun) setRow(row, "failed", null, "This review was not started.");
+    }
+  }));
+  if (run === pollRun) setTimeout(() => pollBatch(run), 2000);
+}
+function startBatch() {
+  if (needKeys && !keyOf("orKey")) return $("orKey").focus();
+  batch = picks.map((p) => ({ name: p.file.name, file: p.file, id: null, uploaded: false, state: "uploading", width: 0, text: "" }));
+  picks = []; renderPicks();
+  try { sessionStorage.removeItem(BATCH_STORE); } catch (e) {}
+  history.pushState(null, "", "?batch=1"); route();
+  batch.forEach(uploadRow);
+}
+/** Shows the rows. After a reload the videos that were uploaded are found again by their ids. */
+function openBatch() {
+  if (!batch.length) {
+    try {
+      batch = JSON.parse(sessionStorage.getItem(BATCH_STORE) || "[]").filter((r) => r && typeof r.id === "string")
+        .map((r) => ({ name: String(r.name || "Video"), file: null, id: r.id, uploaded: true, state: "waiting", width: 0, text: "Checking" }));
+    } catch (e) { batch = []; }
+  }
+  if (!batch.length) { history.replaceState(null, "", location.pathname); return view("home"); }
+  view("batch");
+  const rows = $("batchRows"); rows.innerHTML = ""; batch.forEach((row) => rows.append(rowEl(row)));
+  pollBatch(pollRun);
+}
+$("batchHome").onclick = () => go("");
+window.addEventListener("beforeunload", (e) => { if (batch.some((r) => r.state === "uploading")) { e.preventDefault(); e.returnValue = ""; } });
 
 /* ---------- results: an uploaded review or a tested episode ---------- */
 let R = null;  // what is on screen: { kind, id, issues, notes, pairs, duration, ... }
@@ -766,11 +930,13 @@ let listMode = "ai", matchMode = "strict", statusFilter = "all", catFilter = "Al
 function showReview(review) {
   if (!$("steps").children.length) buildSteps();
   const took = review.seconds_by_stage || {};
-  const failed = new Set((review.warnings || []).map((w) => w.split(":")[0]).filter((key) => key in took));
+  const failed = new Set((review.warnings || []).map((w) => problemParts(w).key).filter((key) => key in took));
   ORDER.forEach((key) => setStep(key, failed.has(key) ? "failed" : "done",
     (failed.has(key) ? "Failed" : "Done") + (took[key] != null ? " · " + took[key].toFixed(1) + " s" : "")));
   $("fill").style.width = "100%"; $("runBox").open = false;
-  $("runHead").textContent = "all " + ORDER.length + " done in " + span(review.seconds);
+  $("runHead").textContent = (failed.size ? (ORDER.length - failed.size) + " of " + ORDER.length + " done, " + failed.size + " failed, in " : "all " + ORDER.length + " done in ") + span(review.seconds);
+  problemBox($("runProblems"), review.warnings || [], true);
+  if (failed.size) $("runBox").open = true;
   open({ kind: "review", id: currentId, base: "/api/reviews/" + currentId, title: "Review", issues: review.issues, notes: [],
          pairs: null, review, efforts: { ...TESTED, ...(review.efforts || {}) } });
 }
@@ -779,7 +945,7 @@ function open(data) {
   view(data.kind === "review" ? "review" : "example");
   const video = $("video"), src = location.origin + data.base + "/video";
   if (video.src !== src) { video.src = src; }
-  levelRows($("usedTable").tBodies[0], data.efforts, false);
+  levelRows($("usedTable").tBodies[0], data.efforts);
   const tiers = Object.entries((data.review && data.review.price_tiers) || {});
   $("usedTier").textContent = tiers.length ? "The reviewer asks Google for its Standard price tier. Tier Google reported for the calls of this review: "
     + tiers.map(([tier, n]) => tier + " (" + n + " " + (n === 1 ? "call" : "calls") + ")").join(", ") + "." : "";
@@ -848,8 +1014,7 @@ function renderResult() {
   if (ai) R.issues.forEach((issue, i) => { if (keep(i) && (catFilter === "All" || issue.category === catFilter)) list.append(issueCard(issue, i, m)); });
   else R.notes.forEach((note, j) => { if (keep(j)) list.append(noteCard(note, j, m)); });
   if (!list.children.length) list.append(h("div", { className: "empty", textContent: size ? "Nothing matches these filters." : "No issues found." }));
-  const warn = !example && R.review.warnings && R.review.warnings.length ? "Partial review: " + R.review.warnings.join("; ") + ". " : "";
-  $("resNote").textContent = warn + (example
+  $("resNote").textContent = (example
     ? "Matches were decided by an automatic judge (Claude Haiku 5.5, three votes per pair), not by hand. An issue with no matching note is not necessarily wrong: strategists do not write down everything they see."
     : "");
   show($("resNote"), !!$("resNote").textContent);
@@ -964,6 +1129,7 @@ darkScheme.addEventListener("change", () => { if (!$("how").hidden) renderHow();
 function view(name) {
   show($("home"), name === "home"); show($("tested"), name === "tested"); show($("how"), name === "how");
   show($("run"), name === "run" || name === "review"); show($("result"), name === "review" || name === "example");
+  show($("batch"), name === "batch");
   const tested = name === "tested" || name === "example";
   const tab = name === "how" ? "tabHow" : tested ? "tabTested" : "tabNew";
   ["tabNew", "tabTested", "tabHow"].forEach((t) => t === tab ? $(t).setAttribute("aria-current", "page") : $(t).removeAttribute("aria-current"));
@@ -973,9 +1139,10 @@ function view(name) {
 function route() {
   const q = new URLSearchParams(location.search); pollRun++;
   if (q.get("example")) return openExample(q.get("example"));
+  if (q.get("batch")) return openBatch();
   if (q.get("id")) { currentId = q.get("id"); view("run"); buildSteps(); reach("queued"); return poll(pollRun); }
   if (q.get("tab") === "how") { renderHow(); return view("how"); }
-  view(q.get("tab") === "tested" ? "tested" : "home");
+  view(q.get("tab") === "tested" ? "tested" : "home"); showResume();
 }
 function go(search) { history.pushState(null, "", search || location.pathname); route(); }
 $("tabNew").onclick = () => go("");
@@ -983,7 +1150,7 @@ $("tabTested").onclick = $("seeTestedBtn").onclick = () => go("?tab=tested");
 $("tabHow").onclick = () => go("?tab=how");
 window.addEventListener("popstate", route);
 
-loadKeys(); loadLevels(); renderLevels();
+loadKeys(); levelRows($("levels").tBodies[0], TESTED);
 Promise.all([refreshQuota(), loadExamples()]).then(route);
 </script>
 </body>

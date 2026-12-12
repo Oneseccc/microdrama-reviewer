@@ -12,11 +12,11 @@ sequenceDiagram
   B->>W: POST /api/uploads
   W-->>B: id and a presigned PUT address (valid 1 hour)
   B->>S: PUT uploads/{id}/source (the video, straight to storage)
-  B->>W: POST /api/reviews (id, keys, raised reasoning levels)
+  B->>W: POST /api/reviews (id, the visitor's keys if any)
   W->>M: are these keys valid? (free calls)
-  Note over W: refuses levels below the tested ones,<br/>checks the limit in limits/reviews.json
+  Note over W: takes a place in limits/reviews.json,<br/>refused when every place is held
   W->>S: write jobs/{id}/job.json (queued)
-  W->>D: POST /jobs (id, keys and levels, in memory only)
+  W->>D: POST /jobs (id and keys, in memory only)
   D->>C: start the container, wait for GET /health
   D->>C: POST /jobs
   C->>S: read uploads/{id}/source

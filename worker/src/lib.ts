@@ -5,6 +5,8 @@ export type JobView = {
   /** Every pipeline stage: waiting, running, done or failed. Stages that do not need each other run together. */
   stages: Record<string, string>;
   progress: number;
+  /** Why a stage failed or a model call was refused, in the provider's own words. */
+  warnings: string[];
   review: unknown | null;
   error: string | null;
 };
@@ -17,6 +19,7 @@ export function jobView(job: any, nowMs: number, staleMs = 180_000): JobView {
     stage: job.stage ?? "",
     stages: job.stages ?? {},
     progress: Number(job.progress ?? 0),
+    warnings: Array.isArray(job.warnings) ? job.warnings.map(String) : [],
     review: job.review ?? null,
     error: job.error ?? null,
   };
@@ -26,6 +29,81 @@ export function jobView(job: any, nowMs: number, staleMs = 180_000): JobView {
     view.error = "The review worker restarted. Please run it again.";
   }
   return view;
+}
+
+/** One place of the review limit: the video it was taken for, when (milliseconds), and the heartbeat of the
+ *  review record that was in storage at that moment (null: there was none). Older places have no `seen`. */
+export type Place = { id: string; at: number; seen?: number | null };
+
+/** Reads the stored places. The older record, a plain list of ids with no time, is still understood. */
+export function readPlaces(data: unknown): Place[] {
+  const d = (data ?? {}) as { places?: unknown; ids?: unknown };
+  const out: Place[] = [];
+  if (Array.isArray(d.places)) {
+    for (const p of d.places as { id?: unknown; at?: unknown; seen?: unknown }[]) {
+      if (p && typeof p.id === "string") out.push({ id: p.id, at: Number(p.at) || 0, seen: typeof p.seen === "number" ? p.seen : null });
+    }
+  } else if (Array.isArray(d.ids)) {
+    for (const id of d.ids) if (typeof id === "string") out.push({ id, at: 0 });
+  }
+  return out;
+}
+
+/**
+ * What a place counts as. A finished review keeps its place for good. A review that is waiting or running
+ * holds it for as long as it lasts. A failed one gives it back, so a failure never uses up the limit.
+ */
+export function placeState(place: Place, job: any | null, nowMs: number, staleMs = 180_000): "done" | "running" | "free" {
+  if (job?.status === "done") return "done";
+  // No record yet, or still the one that was there when the place was taken (a failed video started again):
+  // the review was asked for a moment ago and its record is about to be written.
+  const unwritten = !job || (typeof place.seen === "number" && Number(job.heartbeat) === place.seen);
+  if (unwritten) return nowMs - place.at < staleMs ? "running" : "free";
+  return jobView(job, nowMs, staleMs).status === "failed" ? "free" : "running";
+}
+
+const LIMIT_KEY = "limits/reviews.json";
+
+/** The places taken so far, each with what it counts as now. Deleting the object in R2 resets the count. */
+async function readJob(bucket: R2Bucket, id: string): Promise<any | null> {
+  const object = await bucket.get(`jobs/${id}/job.json`);
+  return object ? await object.json() : null;
+}
+
+async function placesNow(bucket: R2Bucket, nowMs: number) {
+  const object = await bucket.get(LIMIT_KEY);
+  const places = readPlaces(object ? await object.json() : null);
+  const states = await Promise.all(places.map(async (p) => placeState(p, await readJob(bucket, p.id), nowMs)));
+  return { etag: object?.etag ?? null, places, states };
+}
+
+/** How many places count: finished reviews, and reviews that are waiting or running. Failed ones do not. */
+export async function placesUsed(bucket: R2Bucket, nowMs: number): Promise<{ used: number; running: number }> {
+  const { states } = await placesNow(bucket, nowMs);
+  const running = states.filter((s) => s === "running").length;
+  return { used: running + states.filter((s) => s === "done").length, running };
+}
+
+/**
+ * Takes a place for a review that is about to start. False when every place is held. The write only goes
+ * through if nobody changed the record since it was read, so two visitors cannot take the last place together.
+ */
+export async function takePlace(bucket: R2Bucket, id: string, max: number, now: () => number): Promise<boolean> {
+  const json = { httpMetadata: { contentType: "application/json" } };
+  const before = await readJob(bucket, id);
+  const seen = typeof before?.heartbeat === "number" ? before.heartbeat : null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const at = now();
+    const { etag, places, states } = await placesNow(bucket, at);
+    // Places of failed reviews are dropped here. The video's own earlier place is replaced, never counted twice.
+    const kept = places.filter((p, i) => p.id !== id && states[i] !== "free");
+    if (kept.length >= max) return false;
+    const body = JSON.stringify({ places: [...kept, { id, at, seen }] });
+    const stored = etag ? await bucket.put(LIMIT_KEY, body, { ...json, onlyIf: { etagMatches: etag } })
+      : await bucket.put(LIMIT_KEY, body, json);
+    if (stored) return true;
+  }
+  throw new Error("The review limit record kept changing.");
 }
 
 /** Parses a single-range header. Returns null for "send the whole object". */

@@ -65,6 +65,28 @@ async def test_402_not_retried_and_retryable(tmp_path):
     with pytest.raises(LLMError, match="out of credits") as e:
         await llm.ask(model="m", prompt="p", schema=R, stage="s")
     assert n["c"] == 1 and e.value.retryable
+    assert str(e.value) == "OpenRouter 402 (out of credits): Insufficient credits"  # the provider's own words
+
+
+async def test_an_openrouter_refusal_carries_its_status_and_message(tmp_path):
+    def handler(req):
+        return httpx.Response(403, json={"error": {"message": "Key limit exceeded"}})
+
+    llm = OpenRouterLLM(CostLedger(), DiskCache(tmp_path), "k", tmp_path, transport=httpx.MockTransport(handler))
+    with pytest.raises(LLMError) as e:
+        await llm.ask(model="m", prompt="p", schema=R, stage="s")
+    assert str(e.value) == "OpenRouter 403: Key limit exceeded" and not e.value.retryable
+
+
+async def test_when_both_providers_refuse_the_error_says_what_each_said():
+    g = FakeLLM({"s": [LLMError("Google 429: Your prepayment credits are depleted.", retryable=True)]})
+    o = FakeLLM({"s": [LLMError("OpenRouter 402 (out of credits): Insufficient credits", retryable=True)]})
+    r = Router("google", o, g)
+    with pytest.raises(LLMError) as e:
+        await r.ask(model="google/gemini-4-hydrogen", prompt="p", schema=R, stage="s")
+    assert str(e.value) == ("Google 429: Your prepayment credits are depleted.; the other provider refused too: "
+                            "OpenRouter 402 (out of credits): Insufficient credits")
+    assert r.fallbacks == {"Google 429: Your prepayment credits are depleted.": 1}
 
 
 async def test_invalid_json_retried_once_then_error(tmp_path):

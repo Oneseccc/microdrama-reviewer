@@ -125,8 +125,10 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
                      progress: Callable[[str, float], None] | None = None,
                      ledger: CostLedger | None = None, ctx_sink: list | None = None,
                      max_duration: float = MAX_DURATION_S, efforts: dict[str, str] | None = None,
-                     on_stages: Callable[[dict[str, str]], None] | None = None) -> Review:
-    """`on_stages` receives the state of every stage (waiting, running, done, failed) whenever one changes."""
+                     on_stages: Callable[[dict[str, str]], None] | None = None,
+                     on_warnings: Callable[[list[str]], None] | None = None) -> Review:
+    """`on_stages` receives the state of every stage (waiting, running, done, failed) whenever one changes, and
+    `on_warnings` the reasons collected so far for the failed ones ("stage: what the provider said")."""
     started = time.monotonic()
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
@@ -151,8 +153,13 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     ctx.shots = detect_shots(proxy, info.duration)
     timings: dict[str, float] = {"ingest": time.monotonic() - started}
 
-    timings.update(await run_stages(ctx, llm, list(STAGES), dict(AFTER), report=on_stages and (
-        lambda: on_stages(dict(ctx.extra["stages"])))))
+    def report() -> None:
+        if on_stages:
+            on_stages(dict(ctx.extra["stages"]))
+        if on_warnings:
+            on_warnings(list(ctx.warnings))
+
+    timings.update(await run_stages(ctx, llm, list(STAGES), dict(AFTER), report=report))
     progress("done", 1.0)
     return Review(issues=ctx.issues, warnings=ctx.warnings, cost_usd=ctx.ledger.total_usd(),
                   seconds=time.monotonic() - started, mode=mode, backend=settings.backend,

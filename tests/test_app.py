@@ -5,7 +5,10 @@ from fastapi.testclient import TestClient
 
 from app import jobs, pipeline
 from app.jobs import JobRunner
+from app.llm.base import LLMError
 from app.llm.fakes import FakeLLM
+from app.llm.router import Router
+from app.schemas import Issue
 from app.storage import LocalStorage
 
 
@@ -60,6 +63,64 @@ async def test_job_records_the_state_of_every_stage(storage, runner, synthetic_v
     assert job["status"] == "done" and job["stages"] == {"fine": "done", "broken": "failed"}
 
 
+async def test_the_providers_own_words_reach_the_job_record(storage, runner, synthetic_video, monkeypatch):
+    async def refused(ctx, llm):
+        raise LLMError("Google 429: Your prepayment credits are depleted. key=sk-or-secret")
+
+    async def found(ctx, llm):
+        ctx.issues.append(Issue(timecode=1, category="Story", description="d", severity="minor", shot=0))
+
+    monkeypatch.setattr(pipeline, "STAGES", [("refused", refused), ("found", found)])
+    storage.put_file("uploads/j10/source", synthetic_video, "video/mp4")
+    runner.submit("j10", "best", {"openrouter": "sk-or-secret", "gemini": ""})
+    job = await wait_done(storage, "j10")
+    said = "refused: Google 429: Your prepayment credits are depleted. key=[key]"  # the visitor's key is never written
+    assert job["status"] == "done" and job["warnings"] == [said] and job["review"]["warnings"] == [said]
+
+
+async def test_a_review_where_no_model_call_went_through_fails_with_the_reason(storage, runner, synthetic_video, monkeypatch):
+    said = "OpenRouter 402 (out of credits): Insufficient credits"
+    router = Router("openrouter", FakeLLM({"a": [LLMError(said, retryable=True)], "b": [LLMError(said, retryable=True)]}), None)
+
+    async def ask(ctx, llm):
+        await llm.ask(model="m", prompt="p", schema=Issue, stage=pipeline.STAGE.get())
+
+    monkeypatch.setattr(jobs, "make_llm", lambda ledger, settings, job_dir, keys=None: router)
+    monkeypatch.setattr(pipeline, "STAGES", [("a", ask), ("b", ask)])
+    storage.put_file("uploads/j11/source", synthetic_video, "video/mp4")
+    runner.submit("j11", "best")
+    job = await wait_done(storage, "j11")
+    assert job["status"] == "failed" and job["review"] is None
+    assert job["error"] == "No model call went through, so there is no review. " + said
+    assert job["warnings"] == ["a: " + said, "b: " + said]
+
+
+async def test_a_refusal_a_step_swallowed_and_a_fallback_are_both_reported(storage, runner, synthetic_video, monkeypatch):
+    google = FakeLLM({"s": [LLMError("Google 429: Your prepayment credits are depleted.", retryable=True)] * 2})
+    openrouter = FakeLLM({"s": [Issue(timecode=1, category="Story", description="d", severity="minor", shot=0),
+                                LLMError("OpenRouter 402 (out of credits): Insufficient credits", retryable=True)]})
+    router = Router("google", openrouter, google)
+
+    async def carries_on(ctx, llm):
+        for _ in range(2):
+            try:
+                await llm.ask(model="google/gemini-4-hydrogen", prompt="p", schema=Issue, stage="s")
+            except LLMError:
+                pass  # the step goes on without this answer, so no warning comes from the pipeline
+
+    monkeypatch.setattr(jobs, "make_llm", lambda ledger, settings, job_dir, keys=None: router)
+    monkeypatch.setattr(pipeline, "STAGES", [("s", carries_on)])
+    storage.put_file("uploads/j12/source", synthetic_video, "video/mp4")
+    runner.submit("j12", "best")
+    job = await wait_done(storage, "j12")
+    assert job["status"] == "done" and job["stages"] == {"s": "done"}
+    assert job["review"]["warnings"] == [
+        "1 model call refused: Google 429: Your prepayment credits are depleted.; the other provider refused too: "
+        "OpenRouter 402 (out of credits): Insufficient credits",
+        "2 model calls were sent to the other provider because the first one refused: "
+        "Google 429: Your prepayment credits are depleted."]
+
+
 async def test_job_not_a_video_fails_plainly(storage, runner, tmp_path):
     bad = tmp_path / "x.mp4"
     bad.write_text("nope")
@@ -90,11 +151,51 @@ async def test_submit_is_idempotent(storage, runner, synthetic_video):
     assert runner.queued == 0
 
 
+async def test_reviews_run_side_by_side_and_a_waiting_one_keeps_its_heartbeat(storage, tmp_path, monkeypatch):
+    started, release = [], asyncio.Event()
+
+    async def slow_run(self, id, mode, keys=None, efforts=None):
+        started.append(id)
+        await release.wait()
+        storage.put_json(f"jobs/{id}/job.json", dict(id=id, status="done", heartbeat=0))
+
+    monkeypatch.setattr(JobRunner, "_run", slow_run)
+    runner = JobRunner(storage, tmp_path / "work", heartbeat_s=0.05, parallel=2)
+    for id in ("p1", "p2", "p3"):
+        runner.submit(id, "best")
+    await asyncio.sleep(0.02)
+    assert started == ["p1", "p2"]  # two at once; the third waits for a slot
+    assert runner.busy and runner.queued == 1
+    first = storage.get_json("jobs/p3/job.json")
+    assert first["status"] == "queued"
+    await asyncio.sleep(0.2)
+    assert storage.get_json("jobs/p3/job.json")["heartbeat"] > first["heartbeat"]
+    release.set()
+    await wait_done(storage, "p3")
+    await asyncio.sleep(0.02)
+    assert started == ["p1", "p2", "p3"]
+    assert not runner.busy and runner.queued == 0
+
+
+async def test_a_crashed_review_frees_its_slot(storage, tmp_path, monkeypatch):
+    async def crash(self, id, mode, keys=None, efforts=None):
+        if id == "c1":
+            raise RuntimeError("boom")
+        storage.put_json(f"jobs/{id}/job.json", dict(id=id, status="done", heartbeat=0))
+
+    monkeypatch.setattr(JobRunner, "_run", crash)
+    runner = JobRunner(storage, tmp_path / "work", heartbeat_s=0.05, parallel=1)
+    runner.submit("c1", "best")
+    runner.submit("c2", "best")
+    assert (await wait_done(storage, "c2"))["status"] == "done"
+
+
 async def test_budget_guard(storage, runner, synthetic_video):
     storage.put_json("spend/total.json", {"total": 999.0})
     storage.put_file("uploads/j5/source", synthetic_video, "video/mp4")
     runner.submit("j5", "best")
-    assert (await wait_done(storage, "j5"))["error"] == "The review budget for this demo is used up."
+    assert (await wait_done(storage, "j5"))["error"] == (
+        "The review budget for this demo is used up. Enter your own API keys to run a review.")
 
 
 def test_local_api_flow(tmp_path, monkeypatch, synthetic_video):

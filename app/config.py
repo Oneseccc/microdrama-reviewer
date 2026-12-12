@@ -98,6 +98,9 @@ def settings_valid(s: Settings) -> bool:
 # Calls each provider gets at one time. Stages run side by side, so this is what bounds the load on a key.
 GOOGLE_CONCURRENCY = 12
 OPENROUTER_CONCURRENCY = 8
+# Reviews the worker runs side by side; further ones wait for a free slot. Each review has its own call limits
+# above, so two reviews on one visitor's keys put twice that load on them. Two fits the worker's two processors.
+PARALLEL_REVIEWS = 2
 RATE_LIMIT_WAITS = (4.0, 8.0, 16.0, 32.0)  # seconds to hold every call to a provider after it says "too many"
 
 REVIEWER_FILTER = True
