@@ -13,13 +13,22 @@
       "images": { "base": { "dockerfile": "../Dockerfile" } }
     }
   ],
-  "durable_objects": { "bindings": [{ "name": "RUNNER", "class_name": "ReviewRunner" }] },
-  "exports": { "ReviewRunner": { "type": "durable-object", "storage": "sqlite" } },
+  "durable_objects": {
+    "bindings": [{ "name": "RUNNER", "class_name": "ReviewRunner" }, { "name": "GUARD", "class_name": "LoginGuard" }]
+  },
+  "exports": {
+    "ReviewRunner": { "type": "durable-object", "storage": "sqlite" },
+    "LoginGuard": { "type": "durable-object", "storage": "sqlite" }
+  },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "microdrama-reviewer" }],
   "vars": {
     "R2_BUCKET_NAME": "microdrama-reviewer",
     "KEEP_WARM": "0",
     "MAX_REVIEWS": "3",
+    // Three wrong sign-ins block an address for this many hours ("0": until lifted by hand).
+    "LOGIN_BLOCK_HOURS": "24",
+    // Change this value to lift every block and forget every wrong try.
+    "LOGIN_BLOCKS_VERSION": "1",
     "BACKEND": "google",
     "DEFECT_STRATEGY": "native",
     "LIPSYNC_STRATEGY": "native"

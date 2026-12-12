@@ -1,12 +1,15 @@
 import { AwsClient } from "aws4fetch";
-import { authorized, credentialsMatch, jobView, newSession, parseRange, raisedEfforts, SESSION_COOKIE, SESSION_SECONDS,
-  sessionValid } from "./lib";
+import type { LoginGuard } from "./guard";
+import { addressKey, blockLength, credentialsMatch, guardMessage, jobView, LOGIN_TRIES, newSession, parseRange,
+  raisedEfforts, SESSION_COOKIE, SESSION_SECONDS, sessionValid, signingSecret, type GuardAnswer } from "./lib";
 
+export { LoginGuard } from "./guard";
 export { ReviewRunner } from "./runner";
 
 export interface Env {
   BUCKET: R2Bucket;
   RUNNER: DurableObjectNamespace;
+  GUARD: DurableObjectNamespace<LoginGuard>;
   ASSETS: Fetcher;
   R2_ACCOUNT_ID: string;
   R2_ACCESS_KEY_ID: string;
@@ -21,6 +24,12 @@ export interface Env {
   KEEP_WARM: string;
   AUTH_USER: string;
   AUTH_PASSWORD: string;
+  /** A random value that signs sessions. Without it (at least 32 characters) nobody gets in. */
+  SESSION_SECRET: string;
+  /** Hours an address stays blocked after three wrong sign-ins. "0" means until the block is lifted by hand. */
+  LOGIN_BLOCK_HOURS?: string;
+  /** Part of the name wrong sign-ins are counted under. Changing it lifts every block and forgets every wrong try. */
+  LOGIN_BLOCKS_VERSION?: string;
   MAX_REVIEWS: string;
 }
 
@@ -98,6 +107,27 @@ const sessionCookie = (value: string, maxAge: number) =>
   `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
+const NO_STORE = { "Cache-Control": "no-store" };
+
+/** The object that counts the wrong sign-ins of the address this request comes from. Cloudflare sets the header
+ *  itself, so a visitor cannot choose the address they are counted under. */
+const guard = (env: Env, request: Request) => env.GUARD.get(env.GUARD.idFromName(
+  `${env.LOGIN_BLOCKS_VERSION ?? ""}|${addressKey(request.headers.get("cf-connecting-ip"))}`));
+
+/** What the sign-in page is told about this address. */
+const guardView = (answer: GuardAnswer, env: Env) => ({
+  blocked: answer.blocked, left: answer.left, until: answer.until, tries: LOGIN_TRIES,
+  blockHours: blockLength(env.LOGIN_BLOCK_HOURS) / 3600_000,
+});
+
+/** A page of the site, never kept by the browser: after signing out, "Back" asks again and is sent to sign in. */
+async function page(env: Env, request: Request): Promise<Response> {
+  const response = await env.ASSETS.fetch(request);
+  if (!(response.headers.get("content-type") ?? "").includes("text/html")) return response;
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
 const runner = (env: Env) => env.RUNNER.get(env.RUNNER.idFromName("main"));
 
 async function presignedUpload(env: Env, id: string): Promise<string> {
@@ -134,26 +164,40 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
-    // The signing secret is the site's own user name and password; with either missing nobody gets in.
-    const secret = env.AUTH_USER && env.AUTH_PASSWORD ? `${env.AUTH_USER}\n${env.AUTH_PASSWORD}` : "";
-    if (path === "/api/login" && request.method === "POST") {
-      let body: { user?: unknown; password?: unknown } = {};
-      try { body = (await request.json()) as typeof body; } catch { /* treated as wrong credentials */ }
-      if (!secret || !credentialsMatch(body.user, body.password, env.AUTH_USER, env.AUTH_PASSWORD)) {
-        await scheduler.wait(500); // slows down guessing
-        return Response.json({ error: "Wrong user name or password." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+    // Empty when the session secret or the site's sign-in details are missing: then nobody gets in.
+    const secret = signingSecret(env.SESSION_SECRET, env.AUTH_USER, env.AUTH_PASSWORD);
+    if (path === "/api/login") {
+      // The sign-in form is the only place a password is ever checked. Every try is counted for the address it
+      // comes from, whatever user name it names, and a blocked address is refused before anything else.
+      if (!secret) return Response.json({ error: "Sign-in is not set up on this site." }, { status: 503, headers: NO_STORE });
+      try {
+        if (request.method === "GET") return Response.json(guardView(await guard(env, request).look(), env), { headers: NO_STORE });
+        if (request.method !== "POST") return Response.json({ error: "Not found." }, { status: 404, headers: NO_STORE });
+        let body: { user?: unknown; password?: unknown } = {};
+        try { body = (await request.json()) as typeof body; } catch { /* counted as a wrong try */ }
+        const trimmed = (value: unknown) => (typeof value === "string" ? value.trim() : value);
+        const ok = credentialsMatch(trimmed(body.user), trimmed(body.password), env.AUTH_USER, env.AUTH_PASSWORD);
+        const answer = await guard(env, request).record(ok);
+        if (answer.allowed) {
+          return Response.json({ ok: true }, { headers: {
+            "Set-Cookie": sessionCookie(await newSession(secret, Date.now()), SESSION_SECONDS), ...NO_STORE } });
+        }
+        await scheduler.wait(500);
+        return Response.json({ error: guardMessage(answer, blockLength(env.LOGIN_BLOCK_HOURS)), ...guardView(answer, env) },
+          { status: answer.blocked ? 429 : 401, headers: NO_STORE });
+      } catch (error) {
+        console.error(error); // the count could not be read or written: nobody is let in on an uncounted try
+        return Response.json({ error: "Sign-in is not available right now. Please try again in a minute." },
+          { status: 503, headers: NO_STORE });
       }
-      return Response.json({ ok: true }, { headers: {
-        "Set-Cookie": sessionCookie(await newSession(secret, Date.now()), SESSION_SECONDS), "Cache-Control": "no-store" } });
     }
     if (path === "/api/logout" && request.method === "POST") {
-      return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie("", 0), "Cache-Control": "no-store" } });
+      return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie("", 0), ...NO_STORE } });
     }
-    const signedIn = (await sessionValid(request.headers.get("cookie"), secret, Date.now()))
-      || authorized(request.headers.get("authorization"), env.AUTH_USER, env.AUTH_PASSWORD);
+    const signedIn = await sessionValid(request.headers.get("cookie"), secret, Date.now());
     if (path === "/login") {
       if (signedIn) return new Response(null, { status: 302, headers: { Location: "/", "Cache-Control": "no-store" } });
-      return env.ASSETS.fetch(request);
+      return page(env, request);
     }
     if (!signedIn) {
       if (path.startsWith("/api/")) {
@@ -238,7 +282,7 @@ export default {
         return json(jobView(await object.json(), Date.now()));
       }
       if (path.startsWith("/api/")) return json({ error: "Not found." }, 404);
-      return env.ASSETS.fetch(request);
+      return page(env, request);
     } catch (error) {
       console.error(error);
       return json({ error: "Something went wrong. Please try again." }, 500);

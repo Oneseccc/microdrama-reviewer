@@ -37,6 +37,9 @@
   .go { width:100%; margin-top:24px; background:var(--accent); color:var(--accent-ink); border:0; border-radius:10px;
         padding:12px 14px; font:inherit; font-weight:600; cursor:pointer; }
   .go[disabled] { opacity:.6; cursor:progress; }
+  .blocked .go[disabled], .blocked input, .blocked .peek { cursor:not-allowed; }
+  .blocked input { opacity:.6; }
+  .rule { color:var(--muted); font-size:13px; margin:14px 0 0; }
   .err { display:none; margin:16px 0 0; padding:10px 12px; border-radius:10px; background:var(--critbg); color:var(--crit); font-size:14px; }
   .foot { text-align:center; color:var(--muted); font-size:13px; margin:18px 0 0; }
 </style>
@@ -61,6 +64,7 @@
     </div>
     <p class="err" id="err" role="alert"></p>
     <button class="go" id="go" type="submit">Sign in</button>
+    <p class="rule" id="rule">Three wrong tries block this network address for 24 hours.</p>
   </form>
   <p class="foot">You stay signed in on this device for 7 days.</p>
 </main>
@@ -75,6 +79,35 @@ function fail(message, field) {
   $("err").textContent = message; $("err").style.display = "block";
   if (field) field.focus();
 }
+// The count is kept by the site for the network address, not by this page: reloading, another browser or a
+// private window all see the same number of tries left.
+let blocked = false, recheck = 0;
+const count = (n, one, many) => n + " " + (n === 1 ? one : many);
+const when = (ms) => new Date(ms).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+function showState(s) {
+  if (!s || typeof s.left !== "number" || typeof s.tries !== "number") return;
+  const length = s.blockHours ? "for " + count(s.blockHours, "hour", "hours") : "until the site owner lifts the block";
+  $("rule").textContent = count(s.tries, "wrong try blocks", "wrong tries block") + " this network address " + length + "."
+    + (!s.blocked && s.left < s.tries ? " " + count(s.left, "try", "tries") + " left." : "");
+  blocked = !!s.blocked;
+  $("form").classList.toggle("blocked", blocked);
+  for (const id of ["user", "password", "peek", "go"]) $(id).disabled = blocked;
+  clearTimeout(recheck);
+  if (!blocked) return;
+  fail("Too many wrong sign-ins. This network address is blocked "
+    + (s.until ? "until " + when(s.until) + "." : "until the site owner lifts the block."));
+  if (s.until) recheck = setTimeout(refresh, Math.min(Math.max(s.until - Date.now(), 0) + 2000, 2147483647));
+}
+async function refresh() {
+  try {
+    const r = await fetch(location.origin + "/api/login", { cache: "no-store" });
+    if (!r.ok) return;
+    const wasBlocked = blocked;
+    showState(await r.json());
+    if (wasBlocked && !blocked) $("err").style.display = "none";
+  } catch (e) {}
+}
+refresh();
 $("form").onsubmit = async (e) => {
   e.preventDefault();
   const user = $("user").value.trim(), password = $("password").value;
@@ -85,11 +118,12 @@ $("form").onsubmit = async (e) => {
     const r = await fetch(location.origin + "/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ user, password }) });
     if (r.ok) { location.replace("/"); return; }
-    let message = "Sign-in failed (" + r.status + "). Please try again.";
-    try { message = (await r.json()).error || message; } catch (e) {}
+    let message = "Sign-in failed (" + r.status + "). Please try again.", state = null;
+    try { state = await r.json(); message = state.error || message; } catch (e) {}
     fail(message, $("password")); $("password").select();
+    showState(state);
   } catch (e) { fail("Could not reach the site. Check your connection and try again."); }
-  $("go").disabled = false; $("go").textContent = "Sign in";
+  $("go").disabled = blocked; $("go").textContent = "Sign in";
 };
 </script>
 </body>

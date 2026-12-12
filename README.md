@@ -430,12 +430,25 @@ npm install
 npx wrangler r2 bucket create microdrama-reviewer
 npx wrangler r2 bucket cors set microdrama-reviewer --file cors.json
 npx wrangler secret put R2_ACCOUNT_ID        # also R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (no model keys: visitors bring their own)
-npx wrangler secret put AUTH_USER            # sign-in for the site; also AUTH_PASSWORD. Without both, nobody gets in
+npx wrangler secret put AUTH_USER            # sign-in for the site; also AUTH_PASSWORD
+openssl rand -hex 32 | npx wrangler secret put SESSION_SECRET   # signs the sessions. Without all three, nobody gets in
 npx wrangler deploy                          # needs Docker running to build the container image
 ```
 
-Signing in sets a cookie that is signed with the site's own user name and password and lasts 7 days; changing
-the password signs everybody out.
+**Sign-in.** The form at `/login` is the only place a password is checked; no route accepts a password any other
+way. Signing in sets a cookie that lasts 7 days. It is signed with `SESSION_SECRET` joined with the user name and
+password, so a guessed password cannot be tried out by forging a cookie, and changing the password signs everybody
+out. "Sign out" clears the cookie and returns to `/login`; pages are sent with `no-store`, so "Back" does not bring
+the signed-in page up again.
+
+**Three wrong sign-ins block the address.** Every try is counted for the network address it comes from (an IPv6
+address counts as its /64 range), whatever user name it names. The third wrong try in a row blocks the address for
+`LOGIN_BLOCK_HOURS` (24; `"0"` means until lifted by hand), and while it is blocked even the right password is
+refused. A right sign-in before that forgets the wrong tries. The count is kept in a Durable Object per address
+(`worker/src/guard.ts`), which handles its calls one at a time, so tries sent together cannot get past the limit,
+and nothing in the browser can reset it. To lift every block, change `LOGIN_BLOCKS_VERSION` in
+`worker/wrangler.jsonc` and deploy. Somebody with many addresses (a botnet, a VPN with a large pool) still gets
+three tries from each; against that the protection is the length of the password, not the block.
 
 The "Tested episodes" view reads `examples/` in the bucket. It is filled from local scoring output with
 `uv run python scripts/build_examples.py <manifest.json> --bucket microdrama-reviewer`; with nothing there, the view
