@@ -394,6 +394,13 @@ What the experiments showed:
   nothing new", up to 12 times in one episode, of which two were shown) is now one note with a timecode for each
   place. The site lists it at every one of those timecodes, marked as a repeated note and naming the other
   places.
+- **Measuring tools added nothing.** Three checks that measure instead of asking a model were built behind
+  switches on a separate branch: a face comparison (is this the same person as in the other shots), a
+  mouth-movement measure (lip-sync) and a voice-emotion model (delivery). On the saved runs of the three episodes
+  they proposed four notes in all, and the listening verifier confirmed none ($0.26 for the four checks). The face
+  comparison found no changed face, and it scored the one shot a strategist called "a different character" as an
+  ordinary shot of her. The method, the numbers and how to run it again are in
+  [docs/measured-checks.md](docs/measured-checks.md).
 - **Not measured: speed.** Running stages side by side and allowing 12 Gemini and 8 OpenRouter calls at a time
   (6 and 4 before) changes no answer, which the replay confirms, but how much time it saves needs a paid review.
   A provider that answers "too many requests" holds all calls to it for 4 to 32 seconds instead of failing.
@@ -499,10 +506,10 @@ The scene critic and the note filter are given a description of the reviewer. Th
   with no purpose, pace, and what a person does on screen) and names a fix for a note when one change solves it;
   the fix goes into the note's sentence. It holds no sentence from a strategist and no detail of an episode.
 
-`strategist` has been measured once, on episode A: 12–14 of 38 found with 35 notes, against 12–18 (re-selected
-from the saved run) and 10–12 (the live run) for `principles`. That is inside what one run varies by, so
-`principles` stays the default. Episodes B and C, where most missed notes are about voice and acting, have not been
-run with it. It was written with all five example episodes in view, so a score on those episodes will flatter it;
+`strategist` has been measured on two episodes, one run each. Episode A: 12–14 of 38 found with 35 notes, against
+12–18 (re-selected from the saved run) and 10–12 (the live run) for `principles`. Episode C: 1–3 of 16 with 33
+notes, against 2–5 with 31. No gain on either, so `principles` stays the default. Episode B has not been run with
+it. It was written with all five example episodes in view, so a score on those episodes will flatter it;
 an episode it has never seen is the fair test. For that reason its prompts hold no object, name or line from an
 example episode, also not as an example.
 
@@ -511,7 +518,7 @@ REVIEWER_PROFILE=strategist uv run python -m eval.run --arm strategist --backend
 ```
 
 Only the first-time viewer, the scene critic and the steps after them ask new questions; the others answer from
-the cache (episode A: $1.71 instead of a full review). To use
+the cache (episode A: $1.71 and episode C: $1.97 instead of a full review). To use
 it on the site, set `REVIEWER_PROFILE` in `worker/wrangler.jsonc` and deploy. To go back, set it to `principles`.
 
 `eval/reselect.py` goes one step further for changes to the last stage only: it decides again which notes of a saved

@@ -108,7 +108,7 @@ REVIEWER_FILTER = True
 # The description of the reviewer that the scene critic and the note filter are given.
 # "principles": 14 points; every result up to 12 December 2026 was measured with it (git tag method-1).
 # "strategist": how the strategists watch, judge and word a note, written from all their notes, with more kinds
-#               of scene-critic note and a fix for each. Measured on one episode only, so it is not the default.
+#               of scene-critic note and a fix for each. Measured on two episodes with no gain, so it is not the default.
 REVIEWER_PROFILES = ("principles", "strategist")
 REVIEWER_PROFILE = os.environ.get("REVIEWER_PROFILE", "principles")
 EDITORIAL_CAP_DIVISOR = 2.0
