@@ -92,6 +92,7 @@ class Candidate(BaseModel):
     verify_on: Literal["frames", "burst", "clip", "none"] = "frames"
     source: str = ""
     severity_hint: Severity | None = None
+    fix: str | None = None  # the one change that solves it, when the check that wrote the note named one
 
 
 class Verdict(BaseModel):
@@ -122,3 +123,4 @@ class Review(BaseModel):
     seconds_by_stage: dict[str, float] = {}
     efforts: dict[str, str] = {}
     price_tiers: dict[str, int] = {}  # calls per price tier, as the provider reported it
+    reviewer: str = "principles"  # which description of the reviewer the notes were written and filtered with

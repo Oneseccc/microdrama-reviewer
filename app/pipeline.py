@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from app import config
 from app.config import (GOOGLE_CONCURRENCY, MAX_DURATION_S, OPENROUTER_CONCURRENCY, Settings, resolve_efforts,
                         settings_valid)
 from app.context import STAGE, CostLedger, ReviewContext
@@ -164,4 +165,4 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     return Review(issues=ctx.issues, warnings=ctx.warnings, cost_usd=ctx.ledger.total_usd(),
                   seconds=time.monotonic() - started, mode=mode, backend=settings.backend,
                   cost_by_stage=ctx.ledger.by_stage(), seconds_by_stage=timings, efforts=ctx.efforts,
-                  price_tiers=ctx.ledger.tiers())
+                  price_tiers=ctx.ledger.tiers(), reviewer=config.REVIEWER_PROFILE)

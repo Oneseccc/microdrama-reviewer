@@ -1,4 +1,5 @@
 """Model ids, prices, mode presets and everything an experiment arm can vary."""
+import os
 from typing import Literal
 
 from pydantic import BaseModel
@@ -104,6 +105,12 @@ PARALLEL_REVIEWS = 2
 RATE_LIMIT_WAITS = (4.0, 8.0, 16.0, 32.0)  # seconds to hold every call to a provider after it says "too many"
 
 REVIEWER_FILTER = True
+# The description of the reviewer that the scene critic and the note filter are given.
+# "principles": 14 points; every result up to 12 December 2026 was measured with it (git tag method-1).
+# "strategist": how the strategists watch, judge and word a note, written from all their notes, with more kinds
+#               of scene-critic note and a fix for each. Not measured yet, so it is not the default.
+REVIEWER_PROFILES = ("principles", "strategist")
+REVIEWER_PROFILE = os.environ.get("REVIEWER_PROFILE", "principles")
 EDITORIAL_CAP_DIVISOR = 2.0
 RULES_OUTSIDE_CAP = True  # the cap bounds judgement notes; rule notes are bounded per rule instead
 FOLD_REPEATS = True  # the same remark at several places is one note that lists every place

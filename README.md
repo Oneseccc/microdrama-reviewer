@@ -485,6 +485,30 @@ uv run python -m eval.run --arm baseline --baseline      # one prompt to a visio
 
 Model answers are cached on disk, so re-scoring an unchanged stage costs nothing.
 
+### Two descriptions of the reviewer
+
+The scene critic and the note filter are given a description of the reviewer. There are two, chosen by the
+`REVIEWER_PROFILE` setting:
+
+- `principles` (the default): 14 points, in `app/prompts/principles.md`. Every result in this README was measured
+  with it. The git tag `method-1` is the whole method as it was measured.
+- `strategist`: `app/prompts/strategist.md`, written from all the notes the strategists left on the example
+  episodes. It describes how they watch (as a first-time viewer who stops at every question), the eight questions
+  they put to a shot and in which order, their taste, what they write most, what they never write, and where the
+  reviewer should go further than they do. With it the scene critic also writes three more kinds of note (a shot
+  with no purpose, pace, and what a person does on screen) and names a fix for a note when one change solves it;
+  the fix goes into the note's sentence. It holds no sentence from a strategist and no detail of an episode.
+
+`strategist` has not been measured. It was written with all five example episodes in view, so a score on those
+episodes will flatter it; an episode it has never seen is the fair test.
+
+```bash
+REVIEWER_PROFILE=strategist uv run python -m eval.run --arm strategist --backend google --defect-strategy native --lipsync-strategy native
+```
+
+Only the scene critic and the steps after it ask new questions; the steps before it answer from the cache. To use
+it on the site, set `REVIEWER_PROFILE` in `worker/wrangler.jsonc` and deploy. To go back, set it to `principles`.
+
 `eval/reselect.py` goes one step further for changes to the last stage only: it decides again which notes of a saved
 run are shown, from that run's saved answers and without calling a model. With `--word` it asks the wording model
 for the shown notes that have no saved one-sentence wording, and for nothing else.

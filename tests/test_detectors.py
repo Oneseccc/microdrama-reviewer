@@ -135,3 +135,37 @@ async def test_lipsync_native_candidate(synthetic_video, tmp_path):
     await lipsync_stage(ctx, llm)
     assert llm.calls[0]["video"].fps == 12
     assert [(c.source, c.verify_on, c.line) for c in ctx.candidates] == [("defect:lip_sync", "clip", 0)]
+
+
+async def test_the_strategist_profile_asks_its_own_question_and_keeps_the_fix(two_scenes, monkeypatch):
+    from app import config
+    from app.stages.scene_critic import PRINCIPLES, STRATEGIST, StrategistNote, StrategistOut
+    monkeypatch.setattr(config, "REVIEWER_PROFILE", "strategist")
+    out0 = StrategistOut(notes=[
+        StrategistNote(shot=0, line=None, kind="purpose", claim="this shot does no job", fix="Remove the shot. "),
+        StrategistNote(shot=1, line=None, kind="staging", claim="she never looks at the door", fix=None),
+        StrategistNote(shot=1, line=None, kind="pace", claim="the reaction is cut off", fix="")])
+    llm = FakeLLM({"scene_critic": [out0, StrategistOut(notes=[])]})
+    await scene_critic_stage(two_scenes, llm)
+    assert [(c.category, c.verify_on, c.source, c.fix) for c in two_scenes.candidates] == [
+        ("Editing", "none", "critic:purpose", "Remove the shot."), ("Story", "none", "critic:staging", None),
+        ("Editing", "none", "critic:pace", None)]
+    assert all(c["schema"] is StrategistOut and STRATEGIST in c["prompt"] and PRINCIPLES not in c["prompt"]
+               for c in llm.calls)
+
+
+async def test_the_measured_method_is_the_default_and_its_question_is_unchanged(two_scenes):
+    from app import config
+    from app.stages.scene_critic import PRINCIPLES, STRATEGIST
+    assert config.REVIEWER_PROFILE == "principles"
+    llm = FakeLLM({"scene_critic": [CriticOut(notes=[])] * 2})
+    await scene_critic_stage(two_scenes, llm)
+    assert all(c["schema"] is CriticOut and PRINCIPLES in c["prompt"] and STRATEGIST not in c["prompt"]
+               and c["prompt"].startswith("You are a content strategist reviewing one scene") for c in llm.calls)
+
+
+async def test_an_unknown_reviewer_profile_is_refused(two_scenes, monkeypatch):
+    from app import config
+    monkeypatch.setattr(config, "REVIEWER_PROFILE", "someone")
+    with pytest.raises(ValueError):
+        await scene_critic_stage(two_scenes, FakeLLM({}))

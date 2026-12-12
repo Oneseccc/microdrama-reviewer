@@ -239,3 +239,28 @@ def test_verifier_is_told_whether_a_look_change_crosses_scenes(ctx3):
     other = look_context(ctx3, cand("b", shot=2, other_shot=0, source="look:top:x"))
     assert "same scene" in same and "intentional" not in same
     assert "dorm room" in other and "gala hall" in other and "intentional" in other
+
+
+async def test_a_note_with_a_fix_is_worded_with_it_and_keeps_it_when_the_wording_fails(ctx3):
+    ctx3.candidates = [cand("a", claim="Not clear whose hands these are. More.", source="rule:x", fix="Insert her face first"),
+                       cand("b", shot=1, claim="This shot drags.", source="rule:y")]
+    ctx3.verdicts = {"a": verdict("a"), "b": verdict("b")}
+    llm = FakeLLM({"wording": [LLMError("x"), LLMError("x")]})
+    await finalize_stage(ctx3, llm)
+    assert sorted(i.description for i in ctx3.issues) == ["Not clear whose hands these are. Insert her face first.",
+                                                          "This shot drags."]
+    asked = sorted(c["prompt"] for c in llm.calls)
+    assert sum("Fix: Insert her face first" in p for p in asked) == 1 and sum("at most 25 words" in p for p in asked) == 1
+
+
+async def test_the_filter_is_given_the_chosen_reviewer_profile(ctx3, monkeypatch):
+    from app import config
+    from app.stages.scene_critic import PRINCIPLES, STRATEGIST
+    for profile, text in (("principles", PRINCIPLES), ("strategist", STRATEGIST)):
+        monkeypatch.setattr(config, "REVIEWER_PROFILE", profile)
+        ctx3.candidates = [cand("a", source="critic:clarity", verify_on="none")]
+        ctx3.verdicts = {"a": verdict("a")}
+        llm = KeepAll({})
+        await finalize_stage(ctx3, llm)
+        asked = [c["prompt"] for c in llm.calls if "A tool proposed this note" in c["prompt"]]
+        assert len(asked) == 3 and all(p.startswith(text) for p in asked)

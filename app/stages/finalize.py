@@ -9,7 +9,7 @@ from app import config
 from app.llm.base import LLMError
 from app.schemas import Candidate, Issue, Line, Shot, Verdict
 from app.stages.common import effort, mode
-from app.stages.scene_critic import PRINCIPLES
+from app.stages.scene_critic import reviewer_profile
 
 CRITICAL_SOURCES = {"viewer:unknown_who", "viewer:unknown_where", "viewer:mentioned_not_shown", "unclear_words"}
 FILTERED_PREFIXES = ("critic:", "viewer:", "story:")
@@ -169,6 +169,13 @@ problem concretely and, only where it is obvious, the fix. No preamble, no hedgi
 
 Category: {category}
 Note: {claim}"""
+# With a fix named by the check that wrote the note, the sentence carries it: the editor reads what to do.
+WORDING_WITH_FIX_PROMPT = """Rewrite this review note as ONE plain sentence of at most 30 words for a video editor.
+Name the problem concretely, then the fix. No preamble, no hedging, no timecodes.
+
+Category: {category}
+Note: {claim}
+Fix: {fix}"""
 
 
 _ABBREVIATIONS = frozenset("mr mrs ms dr st jr sr vs no etc".split())
@@ -197,7 +204,7 @@ async def finalize_stage(ctx, llm) -> None:
         for n in (1, 2, 3):
             try:
                 r = await llm.ask(model=m.filter_model, schema=Keep, stage="filter", effort=effort(ctx, "filter"),
-                                  prompt=FILTER_PROMPT.format(principles=PRINCIPLES, claim=c.claim, n=n))
+                                  prompt=FILTER_PROMPT.format(principles=reviewer_profile(), claim=c.claim, n=n))
                 votes += int(r.keep)
             except LLMError:
                 votes += 1  # a failed filter call must not silently drop a note
@@ -245,13 +252,19 @@ async def finalize_stage(ctx, llm) -> None:
     if config.BRIEF_FINDINGS_CAP is not None:
         brief = brief[:config.BRIEF_FINDINGS_CAP]
 
+    def plain(c: Candidate) -> str:
+        """The note as the check wrote it, for when the wording model gives nothing."""
+        return _first_sentence(c.claim) + (f" {c.fix.rstrip('.')}." if c.fix else "")
+
     async def word(c: Candidate) -> str:
         try:
+            prompt = (WORDING_WITH_FIX_PROMPT.format(category=c.category, claim=c.claim, fix=c.fix) if c.fix
+                      else WORDING_PROMPT.format(category=c.category, claim=c.claim))
             r = await llm.ask(model=m.filter_model, schema=Sentence, stage="wording", effort=effort(ctx, "wording"),
-                              prompt=WORDING_PROMPT.format(category=c.category, claim=c.claim))
-            return r.text.strip() or _first_sentence(c.claim)
+                              prompt=prompt)
+            return r.text.strip() or plain(c)
         except LLMError:
-            return _first_sentence(c.claim)
+            return plain(c)
 
     chosen = editorial + brief
     texts = await asyncio.gather(*(word(c) for c in chosen))

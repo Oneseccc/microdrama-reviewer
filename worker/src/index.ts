@@ -18,6 +18,8 @@ export interface Env {
   BACKEND: string;
   DEFECT_STRATEGY: string;
   LIPSYNC_STRATEGY: string;
+  /** Which description of the reviewer the pipeline works from. Optional: without it the measured one applies. */
+  REVIEWER_PROFILE?: string;
   /** Model calls each provider gets at one time. Optional: without them the pipeline's own defaults apply. */
   GOOGLE_CONCURRENCY?: string;
   OPENROUTER_CONCURRENCY?: string;

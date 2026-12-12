@@ -30,6 +30,8 @@
     // Change this value to lift every block and forget every wrong try.
     "LOGIN_BLOCKS_VERSION": "1",
     "PARALLEL_REVIEWS": "2",
+    // "principles": the measured method. "strategist": the reviewer written from the strategists' notes (not measured).
+    "REVIEWER_PROFILE": "principles",
     "BACKEND": "google",
     "DEFECT_STRATEGY": "native",
     "LIPSYNC_STRATEGY": "native"
