@@ -100,7 +100,7 @@ async def run_cut(cut, args, settings: Settings) -> dict:
         lenient_pairs=[[i, j] for i, j in lenient_assigned], weighted=weighted(s), review_cost=review_cost,
         judge_cost=ledger.total_usd() - review_cost, cost_by_stage=ledger.by_stage(),
         cost_by_backend=ledger.by_backend(), seconds=seconds, seconds_by_stage=stage_seconds, warnings=warnings, funnel=funnel,
-        calls=[dict(stage=e["stage"], model=e["model"], backend=e["backend"], usd=e["cost_usd"], tin=e["input_tokens"], tout=e["output_tokens"], s=round(e["seconds"], 2)) for e in ledger.entries],
+        calls=[dict(stage=e["stage"], model=e["model"], backend=e["backend"], usd=e["cost_usd"], tin=e["input_tokens"], tout=e["output_tokens"], s=round(e["seconds"], 2), tier=e.get("tier")) for e in ledger.entries],
         tokens_by_stage={st: [sum(e["input_tokens"] for e in ledger.entries if e["stage"] == st),
                               sum(e["output_tokens"] for e in ledger.entries if e["stage"] == st),
                               sum(1 for e in ledger.entries if e["stage"] == st)]

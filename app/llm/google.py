@@ -26,6 +26,14 @@ def google_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     return input_tokens / 1e6 * price_in + output_tokens / 1e6 * price_out
 
 
+def served_tier(usage) -> str | None:
+    """The price tier Google reports for a finished call ("standard", "flex", "priority"), or None if it reports none."""
+    tier = getattr(usage, "service_tier", None)
+    if tier is None:
+        return None
+    return str(getattr(tier, "value", tier)).lower()
+
+
 def output_allowance(effort: str) -> int:
     """Thinking is paid for from the output allowance. At high reasoning the tested 16,000 tokens ran out before
     the answer on most scene-critic calls, so high gets 32,768, the largest value every Gemini model here accepts."""
@@ -128,6 +136,8 @@ class GoogleLLM(LLM):
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
             thinking_config=types.ThinkingConfig(thinking_level=effort.upper()),
             max_output_tokens=output_allowance(effort),
+            # Asked for by name so a call is never billed at the Priority rate (1.8 times Standard).
+            service_tier=types.ServiceTier.STANDARD,
         )
         model_id = google_model_id(model)
         async with self._sem:
@@ -151,7 +161,7 @@ class GoogleLLM(LLM):
                     tokens_out = int(getattr(usage, "candidates_token_count", 0) or 0) + int(
                         getattr(usage, "thoughts_token_count", 0) or 0)
                     self.ledger.add(stage, model, self.backend, google_cost(model, tokens_in, tokens_out),
-                                    tokens_in, tokens_out, time.monotonic() - started)
+                                    tokens_in, tokens_out, time.monotonic() - started, tier=served_tier(usage))
                     finish = str(getattr((resp.candidates or [None])[0], "finish_reason", "") or "")
                     if "MAX_TOKENS" in finish:  # asking again would spend the same allowance for the same nothing
                         raise LLMError("the model ran out of output allowance before answering", retryable=False)

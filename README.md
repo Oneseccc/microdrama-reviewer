@@ -51,6 +51,87 @@ code) proposes an issue and a different model confirms it on the evidence.
 
 Timecodes are computed from the shot, line or frame the evidence came from. They are never taken from model text.
 
+## Architecture
+
+The same diagrams are on the site under "How it works".
+
+### The pipeline
+
+```mermaid
+flowchart LR
+  subgraph P1["1 Prepare (code)"]
+    direction TB
+    A1["ffmpeg: proxy, shots, frames"]
+    A2["faster-whisper: dialogue"]
+    A3["audio: loudness, silences, speech rate"]
+  end
+  subgraph P2["2 Describe"]
+    direction TB
+    B1["Episode map<br/>Gemini 4 Carbon, medium"]
+    B2["Fact sheet per shot<br/>Gemini 4 Hydrogen, low"]
+  end
+  subgraph P3["3 Propose"]
+    direction TB
+    C1["Scene critic, 2 passes<br/>Gemini 4 Carbon, medium"]
+    C2["First-time viewer<br/>Gemini 4 Hydrogen, low"]
+    C3["Character and set comparison<br/>Gemini 4 Hydrogen, medium"]
+    C4["Visual defects<br/>Gemini 4 Hydrogen, low"]
+    C5["Lip-sync<br/>Gemini 4 Hydrogen, low"]
+    C6["Editing and audio rules<br/>code"]
+  end
+  subgraph P4["4 Verify"]
+    direction TB
+    D1["Frame verifier<br/>Claude Opus 5.5, medium"]
+    D2["Clip verifier<br/>Gemini 4 Neon, medium"]
+  end
+  subgraph P5["5 Finish"]
+    direction TB
+    E1["Editor filter, 3 votes<br/>Claude Haiku 5.5, low"]
+    E2["Merge, rank, limit per kind<br/>code"]
+    E3["Wording<br/>Claude Haiku 5.5, low"]
+  end
+  V([Episode video]) --> P1 --> P2 --> P3 --> P4 --> P5 --> R([Issues: timecode, category, sentence, severity])
+```
+
+Design rules:
+
+- **No step checks its own work.** The model that proposes an issue never confirms it. Visual claims found by Gemini
+  are checked by Claude, a different model family.
+- **Timecodes are computed** from the shot, line or frame of the evidence, never read from model text.
+- **Unconfirmed means dropped.** A claim the verifier rejects or cannot judge does not reach the list; editorial notes
+  also need two of three votes from the editor filter.
+- **One failed step never fails the review.** Each step is isolated; the result is then marked as a partial review.
+
+### Where it runs
+
+```mermaid
+flowchart LR
+  B["Browser<br/>page, keys and reasoning levels"]
+  W["Cloudflare Worker<br/>sign-in, API, review limit"]
+  DO["Durable Object<br/>starts and keeps the container alive"]
+  C["Container<br/>Python pipeline, ffmpeg, faster-whisper"]
+  R2[("R2 bucket<br/>uploads, job status, results,<br/>frames, tested episodes")]
+  G["Google Gemini API"]
+  OR["OpenRouter (Claude)"]
+  B -- "sign in, start review, poll status" --> W
+  B -- "video upload (presigned URL)" --> R2
+  W -- "job + keys, in memory" --> DO --> C
+  W <-- "status, video, frames" --> R2
+  C -- "status with heartbeat, results" --> R2
+  C -- "visitor's key" --> G
+  C -- "visitor's key" --> OR
+```
+
+1. The page asks the Worker for an upload address and sends the video straight to R2.
+2. The Worker asks each provider whether the keys are valid (a free call), refuses reasoning levels below the tested
+   ones, counts the review against the limit and hands the job to the Durable Object.
+3. The Durable Object starts the container and passes it the job. Keys are passed in memory only; they are never
+   stored or logged.
+4. The container runs the pipeline and writes its status to R2 with a heartbeat every 15 seconds.
+5. The page reads the status through the Worker every 2 seconds. If the heartbeat stops for three minutes, the review
+   is reported as failed and can be run again without uploading twice.
+6. The result, a smaller copy of the video and the evidence frames are stored in R2 and served behind the sign-in.
+
 ## Models: who does what
 
 Every model has one job. A model that proposes an issue never confirms it.
@@ -176,7 +257,7 @@ $12.30 and took about 13 minutes (see the cost note under Experiments).
 ## Tests
 
 ```bash
-uv run pytest            # 98 tests, no network or model calls
+uv run pytest            # 99 tests, no network or model calls
 cd worker && npm test    # Worker helpers
 ```
 

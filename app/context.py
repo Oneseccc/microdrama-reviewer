@@ -13,9 +13,10 @@ class CostLedger:
         self.entries: list[dict] = []
 
     def add(self, stage: str, model: str, backend: str, cost_usd: float,
-            input_tokens: int, output_tokens: int, seconds: float) -> None:
+            input_tokens: int, output_tokens: int, seconds: float, tier: str | None = None) -> None:
+        """tier is the price tier the provider says it served the call on, when it reports one."""
         self.entries.append(dict(stage=stage, model=model, backend=backend, cost_usd=cost_usd,
-                                 input_tokens=input_tokens, output_tokens=output_tokens, seconds=seconds))
+                                 input_tokens=input_tokens, output_tokens=output_tokens, seconds=seconds, tier=tier))
 
     def total_usd(self) -> float:
         return sum(e["cost_usd"] for e in self.entries)

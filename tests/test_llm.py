@@ -9,7 +9,7 @@ from app.context import CostLedger
 from app.llm.base import LLMError, VideoRef
 from app.llm.cache import DiskCache, cache_key
 from app.llm.fakes import FakeLLM
-from app.llm.google import google_cost, google_model_id
+from app.llm.google import google_cost, google_model_id, served_tier
 from app.llm.openrouter import OpenRouterLLM, build_body
 from app.llm.router import Router
 
@@ -86,6 +86,20 @@ def test_google_helpers():
     with pytest.raises(LLMError):
         google_model_id("anthropic/claude-opus-5.5")
     assert google_cost("google/gemini-4-hydrogen", 1_000_000, 100_000) == pytest.approx(2.25)
+
+
+def test_served_tier_is_read_from_the_usage_and_kept_in_the_ledger():
+    from types import SimpleNamespace
+
+    from google.genai import types
+
+    assert served_tier(SimpleNamespace(service_tier=types.ServiceTier.PRIORITY)) == "priority"
+    assert served_tier(SimpleNamespace(service_tier="STANDARD")) == "standard"
+    assert served_tier(SimpleNamespace()) is None and served_tier(None) is None
+    ledger = CostLedger()
+    ledger.add("s", "m", "google", 0.1, 10, 5, 1.0, tier="standard")
+    ledger.add("s", "m", "openrouter", 0.1, 10, 5, 1.0)
+    assert [e["tier"] for e in ledger.entries] == ["standard", None]
 
 
 def _retryable() -> LLMError:
