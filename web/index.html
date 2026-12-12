@@ -169,6 +169,10 @@
   .ep .big { font-size:24px; font-weight:700; letter-spacing:-.02em; }
   .ep .big small { font-size:13.5px; font-weight:500; color:var(--muted); letter-spacing:0; }
   .ep .open { color:var(--accent); font-weight:600; font-size:14px; margin-top:auto; }
+  .group { margin-top:30px; }
+  .group:first-child { margin-top:8px; }
+  .group h2 { font-size:19px; margin:0 0 4px; letter-spacing:-.01em; }
+  .group > p { color:var(--muted); margin:0; max-width:74ch; }
 
   /* how it works */
   .h2 { font-size:18px; letter-spacing:-.01em; margin:30px 0 4px; }
@@ -291,7 +295,7 @@
       <p>Upload an episode and get a list of timecoded notes on character consistency, continuity, visual defects,
         audio and story. Click a note and the player jumps to that moment.</p>
       <p id="seeTested" hidden><button class="link" id="seeTestedBtn" type="button" style="padding-left:0; color:var(--accent); font-weight:600">
-        See three tested episodes next to the strategists' notes &rarr;</button></p>
+        See the tested episodes next to the strategists' notes &rarr;</button></p>
     </div>
 
     <div class="card" id="uploadCard">
@@ -364,10 +368,10 @@
   <section id="tested" hidden>
     <div class="hero">
       <h1>Tested episodes</h1>
-      <p>Three episodes reviewed with the tested settings. Open one to watch it with the reviewer's notes next to the
+      <p>Episodes reviewed with the tested settings. Open one to watch it with the reviewer's notes next to the
         notes the strategists wrote on the same cut, and see which ones match.</p>
     </div>
-    <div class="grid3" id="episodes"></div>
+    <div id="episodes"></div>
     <p class="fine">Matches were decided by an automatic judge (Claude Haiku 5.5, three votes per pair), not by hand.
       Strict means the same problem; lenient means the same moment and the same concern. Each episode was run once,
       so these numbers are an indication, not a stable rate.</p>
@@ -976,7 +980,7 @@ function renderResult() {
     tiles.append(...[
       tile("Strategist notes found", [String(m.byNote.size), h("small", { textContent: " of " + R.notes.length })], matchMode === "strict" ? "strict: the same problem" : "lenient: same moment and concern"),
       tile("Issues written", [String(R.issues.length), h("small", { textContent: " · " + m.byIssue.size + " matched" })], crit + " critical, " + (R.issues.length - crit) + " minor"),
-      R.cost_usd != null && tile("Cost", "about $" + R.cost_usd.toFixed(2), "as billed for the full run"),
+      R.cost_usd != null && tile("Cost", "about $" + R.cost_usd.toFixed(2), R.cost_note || "as billed for the full run"),
       R.seconds != null && tile("Time", span(R.seconds), span(R.duration) + " of video")].filter(Boolean));
   } else {
     const rv = R.review;
@@ -1088,15 +1092,28 @@ $("video").addEventListener("loadedmetadata", () => { if (R && !R.duration) draw
 
 /* ---------- tested episodes ---------- */
 let examples = [];
-async function loadExamples() {
-  try { examples = (await api("/api/examples")).examples || []; } catch (e) { examples = []; }
-  show($("tabTested"), examples.length > 0); show($("seeTested"), examples.length > 0);
-  const box = $("episodes"); box.innerHTML = "";
-  examples.forEach((e) => box.append(h("button", { type: "button", className: "ep", onclick: () => go("?example=" + e.id) },
+function episodeCard(e) {
+  return h("button", { type: "button", className: "ep", onclick: () => go("?example=" + e.id) },
     h("div", null, h("div", { className: "t", textContent: e.label }), h("div", { className: "s", textContent: e.title }), h("div", { className: "s", textContent: span(e.duration) + " of video" })),
     h("div", { className: "big" }, e.strict + "–" + e.lenient, h("small", { textContent: " of " + e.n_notes + " strategist notes found" })),
     h("div", { className: "s", textContent: e.n_issues + " issues written" + (e.cost_usd != null ? " · about $" + e.cost_usd.toFixed(2) : "") + (e.seconds != null ? " · " + span(e.seconds) : "") }),
-    h("div", { className: "open", textContent: "Open the review →" }))));
+    h("div", { className: "open", textContent: "Open the review →" }));
+}
+async function loadExamples() {
+  let groups = [];
+  try { const d = await api("/api/examples"); examples = d.examples || []; groups = d.groups || []; } catch (e) { examples = []; }
+  show($("tabTested"), examples.length > 0); show($("seeTested"), examples.length > 0);
+  const box = $("episodes"); box.innerHTML = "";
+  // One section per group, in the order the groups are listed; episodes of no listed group come last, untitled.
+  const known = new Set(groups.map((g) => g.id));
+  const sections = groups.map((g) => [g, examples.filter((e) => e.group === g.id)]).filter(([, list]) => list.length);
+  const rest = examples.filter((e) => !known.has(e.group));
+  if (rest.length) sections.push([null, rest]);
+  for (const [g, list] of sections) {
+    const grid = h("div", { className: "grid3" });
+    list.forEach((e) => grid.append(episodeCard(e)));
+    box.append(h("div", { className: "group" }, g && h("h2", { textContent: g.title }), g && g.text && h("p", { textContent: g.text }), grid));
+  }
 }
 async function openExample(id) {
   try {

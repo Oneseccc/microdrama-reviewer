@@ -11,12 +11,17 @@ writes belongs in the repository.
 The manifest is a JSON list, one entry per episode:
 
     {"id": "a", "label": "Episode A", "run": "eval/out/<arm>/r0/<cut>", "cost_usd": 8.9, "seconds": 701,
-     "result": "result.current.json", "run_note": "optional sentence shown with the results"}
+     "result": "result.current.json", "run_note": "optional sentence shown with the results",
+     "group": "earlier", "cost_note": "optional words under the cost, in place of 'as billed for the full run'"}
 
 `run` is a folder written by eval/run.py (result.json, proxy.mp4, evidence/). `result` names the result file
 in it: result.json as the run wrote it (the default), or result.current.json, the same run's findings selected
 again by the current rules (eval/reselect.py). Cost and time are given by hand because a re-scored run answers
 from the cache and reports neither.
+
+To show the episodes in sections, the manifest is an object instead: {"groups": [{"id": "current", "title": "...",
+"text": "..."}, ...], "examples": [the entries, each with the "group" it belongs to]}. The sections appear in
+the order of "groups"; an entry with no group, or one that names no listed group, is shown after them.
 """
 import argparse
 import json
@@ -63,7 +68,8 @@ def build(entry: dict, storage, tmp: Path) -> dict:
     title = f"{parts[0]}, {parts[1]} (cut {parts[2]})" if len(parts) == 3 else result["cut"]
     head = dict(id=id, label=entry["label"], title=title, duration=duration,
                 n_issues=len(issues), n_notes=len(result["notes"]), strict=strict["matched"],
-                lenient=lenient["matched"], cost_usd=entry.get("cost_usd"), seconds=entry.get("seconds"))
+                lenient=lenient["matched"], cost_usd=entry.get("cost_usd"), seconds=entry.get("seconds"),
+                group=entry.get("group", ""), cost_note=entry.get("cost_note", ""))
     storage.put_json(f"examples/{id}/review.json", dict(
         head, issues=issues, notes=[dict(time=n["time"], text=n["text"]) for n in result["notes"]],
         pairs=dict(strict=result["pairs"], lenient=result["lenient_pairs"]),
@@ -85,10 +91,11 @@ def main() -> None:
                             os.environ["R2_SECRET_ACCESS_KEY"])
     else:
         storage = LocalStorage(Path(os.environ.get("DATA_DIR", "data")))
-    entries = json.loads(args.manifest.read_text(encoding="utf-8"))
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    entries, groups = (manifest, []) if isinstance(manifest, list) else (manifest["examples"], manifest.get("groups", []))
     with tempfile.TemporaryDirectory() as tmp:
         heads = [build(e, storage, Path(tmp)) for e in entries]
-    storage.put_json("examples/index.json", dict(examples=heads))
+    storage.put_json("examples/index.json", dict(examples=heads, groups=groups))
     print(f"wrote {len(heads)} example(s) to {'r2://' + args.bucket if args.bucket else 'the local data folder'}")
 
 

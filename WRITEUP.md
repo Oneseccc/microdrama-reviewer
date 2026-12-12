@@ -34,7 +34,8 @@ Three episodes, one run each, so these are indications and not stable rates.
 
 These are the notes the current rules select from the last full runs, computed from the saved model answers without
 new model calls (README, "Experiments"). The last full runs themselves, with two scene-critic passes and the older
-selection, found 9–14, 1–4 and 2–5 with 31, 45 and 36 issues.
+selection, found 9–14, 1–4 and 2–5 with 31, 45 and 36 issues. One new run of the current set-up on episode A, through
+the live site, found 10–12 with 33 issues (13–16 when the extra timecodes of folded notes are counted).
 
 Share of the system's issues that matched a reference note: 34–51% on A, 3–11% on B, 6–16% on C. Some unmatched issues are real
 (for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
@@ -45,7 +46,8 @@ Cost and speed, as billed: about $8.90 and 12 minutes for the 87-second episode;
 standard price, which matches Google's Priority tier; at the standard tier the same runs cost $5.47 and $7.36.
 Since those runs the code asks for the Standard tier by name and shows the tier Google reports, the scene critic
 watches each scene once instead of twice (12–15% of the cost in the saved call logs), and stages that do not need
-each other run side by side. None of that has been timed or billed yet: it needs one paid review.
+each other run side by side. One review of episode A through the live site since then took 390 seconds instead of
+about 700 and cost $4.46 at Standard prices (about $4.85 on the bill), with every Gemini call reported as Standard.
 
 ## What worked and what did not
 

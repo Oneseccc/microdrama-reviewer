@@ -23,8 +23,9 @@ Two more things on the site:
 
 - **Current setup.** The page lists every model step with its model and the reasoning level it was tested with. These
   are fixed: the page offers no way to change them. The levels a review ran with are stored with its result.
-- **Tested episodes.** The three reference episodes can be opened with the reviewer's notes next to the strategists'
-  notes, the matches between them (strict or lenient) and a timeline of both. The videos and notes are internal
+- **Tested episodes.** The reference episodes can be opened with the reviewer's notes next to the strategists'
+  notes, the matches between them (strict or lenient) and a timeline of both. They are shown in two sections: a
+  review run on the live site with the current method, and the full runs of the earlier method. The videos and notes are internal
   material: they live only in the private R2 bucket behind the sign-in, never in this repository.
 
 The one-page write-up of the approach and results is in [WRITEUP.md](WRITEUP.md).
@@ -301,8 +302,10 @@ Three reference episodes, one run per row. "Found" is how many of the strategist
 tokens for Carbon against $4 / $20 standard). Episode C was checked against the bill; the Google share of the other
 rows is scaled by the same factor. At the standard tier the current set-up would cost about $5.50 (A), $7.75 (B) and
 $7.40 (C); at the Flex tier, about half of that again for the Gemini share. The code now asks for the Standard tier
-by name on every Gemini call, records the tier Google reports for each call and shows it with the review. No review
-has been run since that change, so its effect on a bill is not confirmed.
+by name on every Gemini call, records the tier Google reports for each call and shows it with the review. One review
+has been run since that change (episode A, through the live site): Google reported Standard for all 140 Gemini
+calls, the logged cost at Standard prices was $4.46, and the bill showed about $4.85, where 1.8 times the Google
+share would have given about $7.20.
 
 **Episode A (87 s, 38 reference notes)**
 
@@ -318,6 +321,12 @@ has been run since that change, so its effect on a bill is not confirmed.
 | Models above, plus a limit per kind of note | 9–14 | 32 | about $8.90 | about 700 s |
 | Last full run: verifier told about scenes and costume changes; repeated notes merged | 9–14 | 31 | about $8.90 | about 700 s |
 | **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **12–18** | **35** | **not run** | **not run** |
+| **The same set-up, run for real through the live site (12 December)** | **10–12** | **33** | **$4.46 logged at Standard prices, about $4.85 billed** | **390 s** |
+
+The live run is a new run, so its models proposed a different set of notes than the saved run the row above is
+selected from; one run each, the difference between 10–12 and 12–18 is inside what a single run varies by. A folded
+note is scored at its first timecode only. Counting the other timecodes it lists, the live run finds 13–16 and the
+re-selected one 13–19.
 
 **Episode B (166 s, 14 reference notes)**
 
@@ -459,7 +468,7 @@ three tries from each; against that the protection is the length of the password
 
 The "Tested episodes" view reads `examples/` in the bucket. It is filled from local scoring output with
 `uv run python scripts/build_examples.py <manifest.json> --bucket microdrama-reviewer`; with nothing there, the view
-does not appear.
+does not appear. The manifest can put the episodes in titled sections (the script's header says how).
 
 Change the `routes` entry in `worker/wrangler.jsonc` to your own domain.
 
