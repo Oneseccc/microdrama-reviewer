@@ -6,10 +6,19 @@ video, and clicking one seeks the player to that moment.
 
 **Live:** https://review.theboringit.com (videos up to 5 minutes and 150 MB)
 
-The live site asks for a user name and password, and each review runs on the visitor's own OpenRouter key (required)
-and Gemini API key (recommended). The keys are checked with each provider, passed to the review in memory and never
-stored. With no Gemini key, everything runs through OpenRouter, which finds fewer issues. It also stops
+The live site has a sign-in page (one user name and password), and each review runs on the visitor's own OpenRouter
+key (required) and Gemini API key (recommended). The keys are checked with each provider, passed to the review in
+memory and never stored. With no Gemini key, everything runs through OpenRouter, which finds fewer issues. It also stops
 accepting videos after `MAX_REVIEWS` (3) have been reviewed; deleting `limits/reviews.json` in the R2 bucket resets the count.
+
+Two more things on the site:
+
+- **Models and reasoning.** The page lists every model step with the reasoning level it was tested with. A visitor
+  can raise a step's level, never lower it, and cannot change a model; the Worker and the pipeline both refuse
+  anything else. The levels a review ran with are stored with its result.
+- **Tested episodes.** The three reference episodes can be opened with the reviewer's notes next to the strategists'
+  notes, the matches between them (strict or lenient) and a timeline of both. The videos and notes are internal
+  material: they live only in the private R2 bucket behind the sign-in, never in this repository.
 
 The one-page write-up of the approach and results is in [WRITEUP.md](WRITEUP.md).
 
@@ -69,7 +78,10 @@ Why these choices:
   there and the task is description, not judgement.
 - **Claude as frame verifier.** A different model family from the proposer, so it does not share the proposer's
   blind spots.
-- **Low reasoning for seeing, medium for comparing and judging.** High reasoning was tested and rejected.
+- **Low reasoning for seeing, medium for comparing and judging.** High reasoning was tested and rejected, so these
+  levels are the defaults. The site lets a visitor raise them (see above). Because high reasoning ran out of output
+  allowance in the test, a call at high now gets a larger allowance (32,768 tokens on Gemini instead of 16,000);
+  that change has not been run against a model.
 
 ## Experiments
 
@@ -164,7 +176,7 @@ $12.30 and took about 13 minutes (see the cost note under Experiments).
 ## Tests
 
 ```bash
-uv run pytest            # 88 tests, no network or model calls
+uv run pytest            # 98 tests, no network or model calls
 cd worker && npm test    # Worker helpers
 ```
 
@@ -182,6 +194,13 @@ npx wrangler secret put R2_ACCOUNT_ID        # also R2_ACCESS_KEY_ID, R2_SECRET_
 npx wrangler secret put AUTH_USER            # sign-in for the site; also AUTH_PASSWORD. Without both, nobody gets in
 npx wrangler deploy                          # needs Docker running to build the container image
 ```
+
+Signing in sets a cookie that is signed with the site's own user name and password and lasts 7 days; changing
+the password signs everybody out.
+
+The "Tested episodes" view reads `examples/` in the bucket. It is filled from local scoring output with
+`uv run python scripts/build_examples.py <manifest.json> --bucket microdrama-reviewer`; with nothing there, the view
+does not appear.
 
 Change the `routes` entry in `worker/wrangler.jsonc` to your own domain.
 

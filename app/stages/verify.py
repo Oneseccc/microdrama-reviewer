@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from app.llm.base import LLMError, VideoRef
 from app.media import crop, frame_at
 from app.schemas import Candidate, Verdict
-from app.stages.common import mode, tc
+from app.stages.common import effort, mode, tc
 from app.stages.keyframes import keyframe_path, keyframe_time
 
 
@@ -148,7 +148,7 @@ async def verify_stage(ctx, llm) -> None:
                 extra = f'\nThe line in question: "{line.text}"' if line else ""
                 out: VerifyOut = await llm.ask(model=m.av_verify_model, schema=VerifyOut, stage="verify_clip",
                                                prompt=CLIP_PROMPT.format(claim=c.claim, line=extra),
-                                               video=evidence_ref(ctx, c), effort="medium")
+                                               video=evidence_ref(ctx, c), effort=effort(ctx, "verify_clip"))
                 return Verdict(candidate_id=c.id, verdict=out.verdict, reason=out.reason)
             images = evidence[c.id]
             labels = "; ".join(f"{i} = {label}" for i, (label, _, _) in enumerate(images))
@@ -160,7 +160,8 @@ async def verify_stage(ctx, llm) -> None:
                            "stretch of story time. A character whose hair, glasses or clothes differ between the two "
                            "images is a continuity error to confirm, even if the shots are far apart or in different "
                            "rooms; it is not a deliberate costume change.")
-            out = await llm.ask(model=m.verify_model, schema=VerifyOut, stage="verify_frames", effort=m.verify_effort,
+            out = await llm.ask(model=m.verify_model, schema=VerifyOut, stage="verify_frames",
+                                effort=effort(ctx, "verify_frames"),
                                 prompt=FRAMES_PROMPT.format(claim=c.claim, labels=labels, context=context),
                                 images=[(f"image {i}: {label}", p) for i, (label, p, _) in enumerate(images)])
             frame_time = None

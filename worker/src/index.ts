@@ -1,5 +1,6 @@
 import { AwsClient } from "aws4fetch";
-import { authorized, jobView, parseRange } from "./lib";
+import { authorized, credentialsMatch, jobView, newSession, parseRange, raisedEfforts, SESSION_COOKIE, SESSION_SECONDS,
+  sessionValid } from "./lib";
 
 export { ReviewRunner } from "./runner";
 
@@ -37,27 +38,61 @@ const maxReviews = (env: Env) => {
   return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; // a missing or broken setting accepts nothing
 };
 
-/** Asks each provider whether the visitor's key works. Both checks are free. Returns a message, or null if fine. */
-async function keyProblem(openrouterKey: string, geminiKey: string): Promise<string | null> {
-  try {
-    const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${openrouterKey}` } });
-    await r.body?.cancel();
-    if (r.status === 401 || r.status === 403) return "OpenRouter did not accept that API key.";
-  } catch {
-    // provider unreachable: let the review itself report it
+type KeyState = { ok: boolean | null; message: string };
+type KeyCheck = { openrouter: KeyState; gemini: KeyState };
+
+/** Asks each provider whether the visitor's key works. Both checks are free and nothing is stored.
+ *  `ok: null` means not checked (no key given, or the provider could not be reached). */
+async function checkKeys(openrouterKey: string, geminiKey: string): Promise<KeyCheck> {
+  const out: KeyCheck = { openrouter: { ok: null, message: "" }, gemini: { ok: null, message: "" } };
+  if (openrouterKey) {
+    try {
+      const r = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${openrouterKey}` } });
+      if (r.status === 401 || r.status === 403) {
+        await r.body?.cancel();
+        out.openrouter = { ok: false, message: "OpenRouter did not accept that API key." };
+      } else if (r.ok) {
+        const data = ((await r.json()) as { data?: { limit_remaining?: unknown } }).data;
+        const left = typeof data?.limit_remaining === "number" ? data.limit_remaining : null;
+        out.openrouter = { ok: true, message: left === null ? "Key accepted."
+          : `Key accepted. Spending limit left on this key: $${left.toFixed(2)}.` };
+      } else {
+        await r.body?.cancel();
+        out.openrouter.message = "OpenRouter could not be reached to check the key.";
+      }
+    } catch {
+      out.openrouter.message = "OpenRouter could not be reached to check the key."; // the review itself will report it
+    }
   }
   if (geminiKey) {
     try {
       const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
         { headers: { "x-goog-api-key": geminiKey } });
       await r.body?.cancel();
-      if (r.status === 400 || r.status === 401 || r.status === 403) return "Google did not accept that Gemini API key.";
+      if (r.status === 400 || r.status === 401 || r.status === 403) {
+        out.gemini = { ok: false, message: "Google did not accept that Gemini API key." };
+      } else if (r.ok) {
+        out.gemini = { ok: true, message: "Key accepted." };
+      } else {
+        out.gemini.message = "Google could not be reached to check the key.";
+      }
     } catch {
-      // same as above
+      out.gemini.message = "Google could not be reached to check the key.";
     }
   }
+  return out;
+}
+
+/** A message when a key was refused, or null if nothing stands in the way of a review. */
+async function keyProblem(openrouterKey: string, geminiKey: string): Promise<string | null> {
+  const check = await checkKeys(openrouterKey, geminiKey);
+  if (check.openrouter.ok === false) return check.openrouter.message;
+  if (check.gemini.ok === false) return check.gemini.message;
   return null;
 }
+
+const sessionCookie = (value: string, maxAge: number) =>
+  `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const runner = (env: Env) => env.RUNNER.get(env.RUNNER.idFromName("main"));
@@ -96,16 +131,55 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (!authorized(request.headers.get("authorization"), env.AUTH_USER, env.AUTH_PASSWORD)) {
-      return new Response("Sign in to use the Episode Reviewer.", {
-        status: 401,
-        headers: { "WWW-Authenticate": 'Basic realm="Episode Reviewer", charset="UTF-8"', "Cache-Control": "no-store" },
-      });
+    // The signing secret is the site's own user name and password; with either missing nobody gets in.
+    const secret = env.AUTH_USER && env.AUTH_PASSWORD ? `${env.AUTH_USER}\n${env.AUTH_PASSWORD}` : "";
+    if (path === "/api/login" && request.method === "POST") {
+      let body: { user?: unknown; password?: unknown } = {};
+      try { body = (await request.json()) as typeof body; } catch { /* treated as wrong credentials */ }
+      if (!secret || !credentialsMatch(body.user, body.password, env.AUTH_USER, env.AUTH_PASSWORD)) {
+        await scheduler.wait(500); // slows down guessing
+        return Response.json({ error: "Wrong user name or password." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+      return Response.json({ ok: true }, { headers: {
+        "Set-Cookie": sessionCookie(await newSession(secret, Date.now()), SESSION_SECONDS), "Cache-Control": "no-store" } });
+    }
+    if (path === "/api/logout" && request.method === "POST") {
+      return Response.json({ ok: true }, { headers: { "Set-Cookie": sessionCookie("", 0), "Cache-Control": "no-store" } });
+    }
+    const signedIn = (await sessionValid(request.headers.get("cookie"), secret, Date.now()))
+      || authorized(request.headers.get("authorization"), env.AUTH_USER, env.AUTH_PASSWORD);
+    if (path === "/login") {
+      if (signedIn) return new Response(null, { status: 302, headers: { Location: "/", "Cache-Control": "no-store" } });
+      return env.ASSETS.fetch(request);
+    }
+    if (!signedIn) {
+      if (path.startsWith("/api/")) {
+        return Response.json({ error: "Sign in first." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+      }
+      return new Response(null, { status: 302, headers: { Location: "/login", "Cache-Control": "no-store" } });
     }
     try {
       if (path === "/api/limit" && request.method === "GET") {
         const used = (await startedIds(env)).length, max = maxReviews(env);
-        return json({ used, max, left: Math.max(0, max - used), keysRequired: true });
+        return json({ used, max, left: Math.max(0, max - used), keysRequired: true, signOut: true });
+      }
+      if (path === "/api/keys/check" && request.method === "POST") {
+        const body = (await request.json()) as { openrouterKey?: string; geminiKey?: string };
+        const openrouterKey = String(body.openrouterKey ?? "").trim(), geminiKey = String(body.geminiKey ?? "").trim();
+        if (openrouterKey.length > 300 || geminiKey.length > 300) return json({ error: "That key is too long." }, 400);
+        return json(await checkKeys(openrouterKey, geminiKey));
+      }
+      if (path === "/api/examples" && request.method === "GET") {
+        const object = await env.BUCKET.get("examples/index.json");
+        return json(object ? await object.json() : { examples: [] });
+      }
+      const ex = /^\/api\/examples\/([a-z0-9-]{1,40})(\/video|\/evidence\/([\w.-]+\.jpg))?$/.exec(path);
+      if (ex && request.method === "GET") {
+        if (ex[2] === "/video") return serveObject(env, `examples/${ex[1]}/video.mp4`, "video/mp4", request);
+        if (ex[3]) return serveObject(env, `examples/${ex[1]}/evidence/${ex[3]}`, "image/jpeg", request);
+        const object = await env.BUCKET.get(`examples/${ex[1]}/review.json`);
+        if (!object) return json({ error: "Not found." }, 404);
+        return json(await object.json());
       }
       if (path === "/api/uploads" && request.method === "POST") {
         if ((await startedIds(env)).length >= maxReviews(env)) return json({ error: LIMIT_MESSAGE }, 403);
@@ -113,11 +187,14 @@ export default {
         return json({ id, uploadUrl: await presignedUpload(env, id) });
       }
       if (path === "/api/reviews" && request.method === "POST") {
-        const body = (await request.json()) as { id?: string; mode?: string; openrouterKey?: string; geminiKey?: string };
+        const body = (await request.json()) as { id?: string; openrouterKey?: string; geminiKey?: string; efforts?: unknown };
         const openrouterKey = (body.openrouterKey ?? "").trim();
         const geminiKey = (body.geminiKey ?? "").trim();
         const id = body.id ?? "";
         if (!ID.test(id)) return json({ error: "Bad id." }, 400);
+        // The models are fixed. Only the reasoning level of a step can be chosen, and only upwards.
+        const levels = raisedEfforts(body.efforts);
+        if ("error" in levels) return json({ error: levels.error }, 400);
         const head = await env.BUCKET.head(`uploads/${id}/source`);
         if (!head) return json({ error: "Upload not found." }, 400);
         if (head.size > MAX_UPLOAD_BYTES) return json({ error: "The file is larger than 150 MB." }, 413);
@@ -141,7 +218,8 @@ export default {
           const r = await runner(env).fetch("http://runner/jobs", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id, mode: body.mode ?? "best", openrouter_key: openrouterKey, gemini_key: geminiKey }),
+            body: JSON.stringify({ id, mode: "best", openrouter_key: openrouterKey, gemini_key: geminiKey,
+              efforts: levels.efforts }),
           });
           if (!r.ok) return json({ error: "The review worker could not start. Please try again." }, 503);
         }

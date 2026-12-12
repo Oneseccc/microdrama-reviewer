@@ -67,7 +67,7 @@ def build_body(*, model, prompt, schema, images, video_path: Path | None, audio,
         parts.append({"type": "input_audio", "input_audio": {"data": _b64(Path(audio).read_bytes()), "format": "wav"}})
     return {
         "model": model,
-        "max_tokens": 8000,
+        "max_tokens": 24000 if effort == "high" else 8000,  # reasoning is paid for from this allowance
         "messages": [{"role": "user", "content": parts}],
         "response_format": {"type": "json_schema", "json_schema": {
             "name": schema.__name__, "strict": True, "schema": strict_schema(schema)}},

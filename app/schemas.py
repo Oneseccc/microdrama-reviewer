@@ -119,3 +119,4 @@ class Review(BaseModel):
     backend: str
     cost_by_stage: dict[str, float] = {}
     seconds_by_stage: dict[str, float] = {}
+    efforts: dict[str, str] = {}

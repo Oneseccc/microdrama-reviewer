@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from app import config
 from app.llm.base import LLMError
 from app.schemas import Candidate, Issue, Line, Shot, Verdict
-from app.stages.common import mode
+from app.stages.common import effort, mode
 from app.stages.scene_critic import PRINCIPLES
 
 CRITICAL_SOURCES = {"viewer:unknown_who", "viewer:unknown_where", "viewer:mentioned_not_shown", "unclear_words"}
@@ -127,7 +127,7 @@ async def finalize_stage(ctx, llm) -> None:
         votes = 0
         for n in (1, 2, 3):
             try:
-                r = await llm.ask(model=m.filter_model, schema=Keep, stage="filter",
+                r = await llm.ask(model=m.filter_model, schema=Keep, stage="filter", effort=effort(ctx, "filter"),
                                   prompt=FILTER_PROMPT.format(principles=PRINCIPLES, claim=c.claim, n=n))
                 votes += int(r.keep)
             except LLMError:
@@ -166,7 +166,7 @@ async def finalize_stage(ctx, llm) -> None:
 
     async def word(c: Candidate) -> str:
         try:
-            r = await llm.ask(model=m.filter_model, schema=Sentence, stage="wording",
+            r = await llm.ask(model=m.filter_model, schema=Sentence, stage="wording", effort=effort(ctx, "wording"),
                               prompt=WORDING_PROMPT.format(category=c.category, claim=c.claim))
             return r.text.strip() or _first_sentence(c.claim)
         except LLMError:

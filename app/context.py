@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from app.config import Settings
+from app.config import TESTED_EFFORTS, Settings
 from app.schemas import CastMember, Candidate, FactSheet, Issue, Line, Scene, Shot, Verdict
 
 
@@ -42,6 +42,7 @@ class ReviewContext:
     job_dir: Path
     mode: str
     settings: Settings
+    efforts: dict[str, str] = field(default_factory=lambda: dict(TESTED_EFFORTS))
     video: Path | None = None
     audio: Path | None = None
     duration: float = 0.0

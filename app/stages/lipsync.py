@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from app.llm.base import LLMError, VideoRef
 from app.media import frame_at
 from app.schemas import Candidate, Line
-from app.stages.common import mode, next_id
+from app.stages.common import effort, mode, next_id
 
 
 class MouthState(BaseModel):
@@ -86,6 +86,7 @@ async def lipsync_frames(ctx, llm) -> list[Candidate]:
             images.append((label, p))
         try:
             out: MouthOut = await llm.ask(model=m.propose_model, schema=MouthOut, stage="lipsync",
+                                          effort=effort(ctx, "lipsync"),
                                           prompt=FRAMES_PROMPT, images=images)
         except LLMError:
             return None
@@ -104,6 +105,7 @@ async def lipsync_native(ctx, llm) -> list[Candidate]:
         try:
             ans: SyncAnswer = await llm.ask(
                 model=m.propose_model, schema=SyncAnswer, stage="lipsync", prompt=NATIVE_PROMPT.format(text=line.text),
+                effort=effort(ctx, "lipsync"),
                 video=VideoRef(path=ctx.video, start=max(0.0, line.start - 0.3), end=line.end + 0.3, fps=12))
         except LLMError:
             return None

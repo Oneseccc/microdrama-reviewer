@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from app.llm.base import LLMError
 from app.media import frames_between
 from app.schemas import Candidate
-from app.stages.common import mode, next_id, shot_ref
+from app.stages.common import effort, mode, next_id, shot_ref
 
 DefectKind = Literal["hand", "face", "body", "object_morph", "glitch"]
 
@@ -87,7 +87,7 @@ async def defects_frames(ctx, llm) -> list[Candidate]:
         times = {label: t for label, t, _ in frames}
         try:
             out: FrameDefects = await llm.ask(
-                model=m.propose_model, schema=FrameDefects, stage="defects",
+                model=m.propose_model, schema=FrameDefects, stage="defects", effort=effort(ctx, "defects"),
                 prompt=FRAMES_PROMPT.format(example=frames[0][0]), images=[(label, p) for label, _, p in frames])
         except LLMError:
             return []
@@ -118,6 +118,7 @@ async def defects_native(ctx, llm) -> list[Candidate]:
         try:
             out: NativeDefects = await llm.ask(
                 model=m.propose_model, schema=NativeDefects, stage="defects", prompt=NATIVE_PROMPT,
+                effort=effort(ctx, "defects"),
                 video=shot_ref(ctx, shot, max(8.0, ctx.settings.defect_fps)))
         except LLMError:
             return []

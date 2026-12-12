@@ -3,136 +3,587 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
 <title>Episode Reviewer</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#16181d; --muted:#667085; --line:#e3e6eb; --accent:#3b5bdb;
-          --crit:#c92a2a; --critbg:#ffe3e3; --minor:#8a6d00; --minorbg:#fff3bf; --ok:#2b8a3e; }
+  :root { --bg:#f4f5f8; --card:#fff; --soft:#f7f8fa; --ink:#14161b; --muted:#5d6878; --line:#dfe3ea; --accent:#4338ca;
+          --accent-ink:#fff; --accent-soft:#eceefd; --crit:#b42318; --critbg:#fef0ee; --minor:#8a5a00; --minorbg:#fff4d6;
+          --ok:#1f7a3d; --okbg:#e6f6ea; --human:#0b7285; --humanbg:#e3f6f9; --glow:rgba(67,56,202,.10);
+          --shadow:0 1px 2px rgba(16,24,40,.04), 0 8px 24px -14px rgba(16,24,40,.18); }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#111317; --card:#1a1d23; --ink:#eceef2; --muted:#98a2b3; --line:#2a2e37; --accent:#8da2fb;
-            --crit:#ffa8a8; --critbg:#4a1d1d; --minor:#ffe066; --minorbg:#463c0a; --ok:#51cf66; }
+    :root { --bg:#0e1014; --card:#171a20; --soft:#11141a; --ink:#eceef3; --muted:#98a2b3; --line:#2a2f3a; --accent:#a5b4fc;
+            --accent-ink:#11132b; --accent-soft:#22264a; --crit:#ffb4a8; --critbg:#3b1512; --minor:#ffd666; --minorbg:#3a2e08;
+            --ok:#6fdc8c; --okbg:#12301c; --human:#66d9e8; --humanbg:#0c2f36; --glow:rgba(165,180,252,.08);
+            --shadow:0 1px 2px rgba(0,0,0,.3); }
   }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
-  header h1 { font-size:17px; margin:0; }
-  header .spacer { flex:1; }
-  #quota { font-size:13px; color:var(--muted); border:1px solid var(--line); border-radius:99px; padding:4px 12px; }
-  #quota b { color:var(--ink); }
-  #quota.none b { color:var(--crit); }
-  button, .filebtn { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 14px; font:inherit;
-                     cursor:pointer; }
-  button.ghost { background:transparent; color:var(--accent); border:1px solid var(--line); }
-  main { padding:20px; max-width:1200px; margin:0 auto; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; }
-  #start { text-align:center; padding:48px 18px; margin-bottom:20px; }
-  #start p { color:var(--muted); margin:8px 0 18px; }
-  #keys { text-align:left; max-width:560px; margin:0 auto 20px; }
-  #keys .why { border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
-  #keys .why p { margin:8px 0 0; font-size:14px; }
-  #keys label { display:block; font-weight:600; margin-top:12px; }
-  #keys input { width:100%; margin-top:6px; padding:9px 11px; border-radius:8px; border:1px solid var(--line);
-                background:var(--bg); color:var(--ink); font:inherit; }
-  #keys input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  #keys .hint { font-size:13px; margin:6px 0 0; }
-  #keys a { color:var(--accent); }
-  #keys .req, #keys .opt { font-weight:400; font-size:12px; color:var(--muted); margin-left:6px; }
-  .bar { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:12px 0 6px; }
-  .bar > i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
-  #review { display:none; grid-template-columns:minmax(260px, 380px) 1fr; gap:20px; align-items:start; }
-  @media (max-width: 760px) { #review { grid-template-columns:1fr; } }
-  video { width:100%; border-radius:12px; background:#000; max-height:80vh; position:sticky; top:12px; }
-  #list { display:flex; flex-direction:column; gap:10px; }
-  .issue { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; cursor:pointer;
-           text-align:left; color:inherit; font:inherit; width:100%; }
-  .issue:hover, .issue.active { border-color:var(--accent); }
-  .meta { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; font-size:13px; }
-  .tc { font-variant-numeric:tabular-nums; font-weight:600; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background:radial-gradient(1100px 420px at 50% -120px, var(--glow), transparent 70%), var(--bg); min-height:100vh; }
+  h1, h2, h3, p { margin:0; }
+  button, input { font:inherit; }
+  button { cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  [hidden] { display:none !important; }
+
+  header { position:sticky; top:0; z-index:5; background:color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter:blur(10px);
+           border-bottom:1px solid var(--line); }
+  .bar { max-width:1240px; margin:0 auto; padding:10px 20px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:650; font-size:16px; margin-right:6px; }
+  .mark { width:30px; height:30px; border-radius:9px; background:var(--accent); color:var(--accent-ink); display:grid; place-items:center; flex:none; }
+  nav { display:flex; gap:4px; background:var(--soft); border:1px solid var(--line); border-radius:11px; padding:3px; }
+  nav button { background:none; border:0; color:var(--muted); padding:6px 13px; border-radius:8px; font-weight:550; font-size:14px; }
+  nav button[aria-current="page"] { background:var(--card); color:var(--ink); box-shadow:0 1px 2px rgba(16,24,40,.10); }
+  .spacer { flex:1; }
+  .pill { font-size:13px; color:var(--muted); border:1px solid var(--line); border-radius:99px; padding:4px 12px; background:var(--card); white-space:nowrap; }
+  .pill b { color:var(--ink); font-weight:600; }
+  .pill.none b { color:var(--crit); }
+  .link { background:none; border:0; color:var(--muted); font-size:14px; padding:6px 8px; border-radius:8px; }
+  .link:hover { color:var(--ink); }
+
+  main { max-width:1240px; margin:0 auto; padding:28px 20px 64px; }
+  .narrow { max-width:780px; margin:0 auto; }
+  .hero { margin-bottom:22px; }
+  .hero h1 { font-size:27px; line-height:1.2; letter-spacing:-.02em; }
+  .hero p { color:var(--muted); margin-top:8px; max-width:62ch; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:22px; box-shadow:var(--shadow); }
+  .card + .card { margin-top:16px; }
+  .head { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .num { width:26px; height:26px; border-radius:50%; background:var(--accent-soft); color:var(--accent); font-weight:700; font-size:13px;
+         display:grid; place-items:center; flex:none; }
+  .head h2 { font-size:17px; letter-spacing:-.01em; }
+  .sub { color:var(--muted); font-size:14px; margin-top:6px; }
+  .chip { display:inline-flex; align-items:center; gap:5px; border-radius:99px; padding:2px 10px; font-size:12.5px; font-weight:600;
+          background:var(--soft); color:var(--muted); border:1px solid var(--line); white-space:nowrap; }
+  .chip.ok { background:var(--okbg); color:var(--ok); border-color:transparent; }
+  .chip.warn { background:var(--minorbg); color:var(--minor); border-color:transparent; }
+  .chip.bad { background:var(--critbg); color:var(--crit); border-color:transparent; }
+  .chip.human { background:var(--humanbg); color:var(--human); border-color:transparent; }
+  .chip.accent { background:var(--accent-soft); color:var(--accent); border-color:transparent; }
+
+  .btn { background:var(--accent); color:var(--accent-ink); border:1px solid transparent; border-radius:10px; padding:9px 15px; font-weight:600; }
+  .btn.ghost { background:var(--card); color:var(--ink); border-color:var(--line); font-weight:550; }
+  .btn.ghost:hover { border-color:var(--muted); }
+  .btn.small { padding:5px 11px; font-size:13.5px; border-radius:8px; }
+  .btn[disabled] { opacity:.45; cursor:not-allowed; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+
+  /* keys */
+  .why { background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-top:14px; font-size:14px; }
+  .why p + p { margin-top:8px; }
+  .why summary { cursor:pointer; font-weight:600; }
+  .why[open] summary { margin-bottom:8px; }
+  .fields { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  @media (max-width:640px) { .fields { grid-template-columns:1fr; } }
+  .fields label { display:flex; gap:8px; align-items:center; font-weight:600; font-size:14px; margin-bottom:6px; }
+  .tag { font-weight:500; font-size:12px; color:var(--muted); }
+  .field { position:relative; }
+  .field input { width:100%; padding:10px 66px 10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--soft);
+                 color:var(--ink); font-family:ui-monospace, "SF Mono", Consolas, monospace; font-size:13.5px; }
+  .field input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; border-color:transparent; }
+  .peek { position:absolute; right:5px; top:50%; transform:translateY(-50%); background:none; border:0; color:var(--muted); font-size:13px;
+          padding:5px 8px; border-radius:7px; }
+  .peek:hover { color:var(--ink); }
+  .hint { font-size:13px; color:var(--muted); margin-top:6px; }
+  .hint a { color:var(--accent); }
+  .keymsg { font-size:13px; margin-top:6px; min-height:1.2em; }
+  .keymsg.ok { color:var(--ok); } .keymsg.bad { color:var(--crit); } .keymsg.note { color:var(--muted); }
+
+  /* reasoning */
+  .steps-table { width:100%; border-collapse:collapse; margin-top:14px; }
+  .steps-table th { text-align:left; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;
+                    padding:0 10px 8px 0; border-bottom:1px solid var(--line); }
+  .steps-table td { padding:10px 10px 10px 0; border-bottom:1px solid var(--line); vertical-align:middle; }
+  .steps-table tr:last-child td { border-bottom:0; }
+  .steps-table td:last-child, .steps-table th:last-child { padding-right:0; text-align:right; }
+  .stepname { font-weight:600; font-size:14.5px; }
+  .stepwhat { color:var(--muted); font-size:13px; }
+  .model { display:inline-flex; gap:6px; align-items:center; font-size:13.5px; white-space:nowrap; color:var(--muted); }
+  .model svg { flex:none; opacity:.7; }
+  .seg { display:inline-flex; background:var(--soft); border:1px solid var(--line); border-radius:9px; padding:2px; gap:2px; }
+  .seg button { position:relative; background:none; border:0; color:var(--ink); padding:4px 10px; border-radius:7px; font-size:13px; font-weight:550; }
+  .seg button[aria-pressed="true"] { background:var(--accent); color:var(--accent-ink); }
+  .seg button[disabled] { color:var(--muted); opacity:.45; text-decoration:line-through; cursor:not-allowed; }
+  .seg button.tested::after { content:""; position:absolute; left:50%; bottom:-1px; width:4px; height:4px; margin-left:-2px; border-radius:50%;
+                              background:currentColor; opacity:.75; }
+  .seg.read button { cursor:default; }
+  .legend { font-size:13px; color:var(--muted); margin-top:12px; }
+  .notice { margin-top:14px; border-radius:12px; padding:12px 14px; font-size:14px; background:var(--minorbg); color:var(--ink); }
+  .notice strong { color:var(--minor); }
+  .notice ul { margin:6px 0 0; padding-left:18px; }
+  @media (max-width:700px) {
+    .steps-table thead { display:none; }
+    .steps-table tr { display:grid; grid-template-columns:1fr auto; gap:4px 10px; padding:10px 0; border-bottom:1px solid var(--line); }
+    .steps-table td { border:0; padding:0; }
+    .steps-table td:first-child { grid-column:1 / -1; }
+  }
+
+  /* upload */
+  .drop { position:relative; margin-top:14px; display:block; border:1.5px dashed var(--line); border-radius:14px; padding:26px 18px; text-align:center; background:var(--soft);
+          cursor:pointer; transition:border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color:var(--accent); background:var(--accent-soft); }
+  .drop:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+  .drop.off { opacity:.5; cursor:not-allowed; }
+  .drop strong { display:block; font-size:15.5px; }
+  .drop span { color:var(--muted); font-size:13.5px; }
+  .picked { margin-top:14px; display:flex; gap:12px; align-items:center; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .picked .name { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .picked .info { color:var(--muted); font-size:13px; }
+  .picked > div { min-width:0; flex:1; }
+  .err { color:var(--crit); font-size:14px; margin-top:10px; }
+  .startrow { margin-top:16px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .startrow .btn { padding:11px 20px; font-size:15.5px; }
+
+  /* progress */
+  .track { height:8px; background:var(--line); border-radius:99px; overflow:hidden; margin:14px 0 4px; }
+  .track > i { display:block; height:100%; width:0; background:var(--accent); transition:width .3s; }
+  #steps { list-style:none; margin:12px 0 0; padding:0; columns:300px; column-gap:36px; }
+  #steps li { break-inside:avoid; display:flex; gap:10px; align-items:center; padding:5px 0; color:var(--muted); min-width:0; }
+  #steps .dot { width:18px; height:18px; flex:none; border-radius:50%; border:2px solid var(--line); display:grid; place-items:center;
+                font-size:11px; font-weight:700; line-height:1; }
+  #steps .name { flex:1; min-width:0; }
+  #steps .state { font-size:12.5px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #steps li.loading { color:var(--ink); font-weight:600; }
+  #steps li.loading .dot { border-top-color:var(--accent); animation:spin .8s linear infinite; }
+  #steps li.done { color:var(--ink); }
+  #steps li.done .dot { background:var(--ok); border-color:var(--ok); color:var(--card); }
+  #steps li.rejected, #steps li.failed { color:var(--crit); }
+  #steps li.rejected .dot, #steps li.failed .dot { background:var(--crit); border-color:var(--crit); color:var(--card); }
+  #runCard summary { cursor:pointer; font-weight:650; font-size:16px; }
+  #runHead { color:var(--muted); font-weight:400; margin-left:8px; font-size:14px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #steps li.loading .dot { animation:none; border-color:var(--accent); } .track > i, .drop { transition:none; } }
+
+  /* tested episodes */
+  .grid3 { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:16px; margin-top:18px; }
+  .ep { text-align:left; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; color:inherit; box-shadow:var(--shadow);
+        display:flex; flex-direction:column; gap:10px; }
+  .ep:hover { border-color:var(--accent); }
+  .ep .t { font-weight:650; font-size:16px; }
+  .ep .s { color:var(--muted); font-size:13.5px; }
+  .ep .big { font-size:24px; font-weight:700; letter-spacing:-.02em; }
+  .ep .big small { font-size:13.5px; font-weight:500; color:var(--muted); letter-spacing:0; }
+  .ep .open { color:var(--accent); font-weight:600; font-size:14px; margin-top:auto; }
+
+  /* result */
+  #result { display:grid; grid-template-columns:minmax(260px, 370px) 1fr; gap:24px; align-items:start; margin-top:18px; }
+  @media (max-width:820px) { #result { grid-template-columns:1fr; } }
+  .left { position:sticky; top:68px; }
+  @media (max-width:820px) { .left { position:static; } }
+  video { width:100%; border-radius:14px; background:#000; max-height:70vh; display:block; }
+  @media (max-width:820px) { video { max-height:52vh; } }
+  .timeline { margin-top:10px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .lane { display:grid; grid-template-columns:74px 1fr; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
+  .lane + .lane { margin-top:6px; }
+  .rail { position:relative; height:18px; background:var(--soft); border-radius:6px; }
+  .tick { position:absolute; top:2px; width:5px; height:14px; margin-left:-2.5px; border-radius:3px; border:0; padding:0; background:var(--minor); opacity:.85; }
+  .tick.critical { background:var(--crit); }
+  .tick.human { background:var(--human); }
+  .tick.dim { opacity:.32; }
+  .tick:hover, .tick.on { opacity:1; transform:scaleY(1.25); z-index:1; }
+  .playhead { position:absolute; top:-2px; bottom:-2px; width:2px; margin-left:-1px; background:var(--ink); border-radius:2px; pointer-events:none; left:0; }
+  .title h1 { font-size:22px; letter-spacing:-.015em; line-height:1.25; }
+  .title p { color:var(--muted); font-size:14px; margin-top:4px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-top:16px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .tile .k { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; font-weight:600; }
+  .tile .v { font-size:21px; font-weight:700; letter-spacing:-.02em; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .tile .v small { font-size:13px; font-weight:500; color:var(--muted); letter-spacing:0; }
+  .tile .d { font-size:12.5px; color:var(--muted); margin-top:2px; }
+  .tools { display:flex; gap:10px 14px; flex-wrap:wrap; align-items:center; margin-top:18px; }
+  .tools .lbl { font-size:13px; color:var(--muted); }
+  .filters { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
+  .filters button { background:var(--card); border:1px solid var(--line); color:var(--ink); border-radius:99px; padding:3px 11px; font-size:13px; }
+  .filters button[aria-pressed="true"] { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  .filters button small { opacity:.65; margin-left:4px; }
+  #list { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
+  .item { display:block; width:100%; text-align:left; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; color:inherit;
+          scroll-margin:80px; }
+  .item:hover { border-color:var(--muted); }
+  .item.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .item > span { display:block; }
+  .meta { display:flex !important; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; font-size:13px; }
+  .tc { font-variant-numeric:tabular-nums; font-weight:700; }
   .cat { color:var(--muted); }
+  .grow { flex:1; }
   .sev { border-radius:99px; padding:1px 9px; font-size:12px; font-weight:600; }
   .sev.critical { background:var(--critbg); color:var(--crit); }
   .sev.minor { background:var(--minorbg); color:var(--minor); }
-  .thumbs { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
-  .thumbs img { height:86px; border-radius:6px; border:1px solid var(--line); }
-  #summary { color:var(--muted); font-size:13px; margin:0 0 10px; }
-  #filters { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
-  #filters button { padding:4px 10px; font-size:13px; }
-  .err { color:var(--crit); }
-  #stepsCard { display:none; margin-bottom:20px; }
-  #stepsCard summary { cursor:pointer; font-weight:600; }
-  #stepsHead { color:var(--muted); font-weight:400; margin-left:8px; }
-  #steps { list-style:none; margin:12px 0 0; padding:0; columns:300px; column-gap:32px; }
-  #steps li { break-inside:avoid; display:flex; gap:10px; align-items:center; padding:5px 0; color:var(--muted); min-width:0; }
-  #steps .dot { width:18px; height:18px; flex:none; border-radius:50%; border:2px solid var(--line); display:grid;
-                place-items:center; font-size:11px; font-weight:700; line-height:1; }
-  #steps .name { flex:1; min-width:0; }
-  #steps .state { font-size:12px; white-space:nowrap; }
-  #steps li.loading { color:var(--ink); font-weight:600; }
-  #steps li.loading .dot { border-color:var(--line); border-top-color:var(--accent); animation:spin .8s linear infinite; }
-  #steps li.done { color:var(--ink); }
-  #steps li.done .dot { background:var(--ok); border-color:var(--ok); color:#fff; }
-  #steps li.rejected .dot, #steps li.failed .dot { background:var(--crit); border-color:var(--crit); color:var(--card); }
-  #steps li.rejected, #steps li.failed { color:var(--crit); }
-  #stepNote { margin:10px 0 0; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { #steps li.loading .dot { animation:none; border-color:var(--accent); } }
-  footer { color:var(--muted); font-size:13px; margin-top:14px; }
+  .thumbs { display:flex !important; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  .thumbs img { height:84px; border-radius:7px; border:1px solid var(--line); }
+  .pair { margin-top:10px; padding:8px 10px; border-radius:9px; font-size:13.5px; background:var(--soft); border-left:3px solid var(--line); }
+  .pair.human { border-left-color:var(--human); } .pair.ai { border-left-color:var(--accent); }
+  .pair b { font-weight:600; }
+  .empty { color:var(--muted); padding:18px; text-align:center; border:1px dashed var(--line); border-radius:12px; }
+  details.used { margin-top:16px; }
+  details.used summary { cursor:pointer; font-weight:600; font-size:14.5px; }
+  .fine { color:var(--muted); font-size:13px; margin-top:14px; }
 </style>
 </head>
 <body>
+<script type="application/json" id="model-steps">
+[
+ {"key":"episode_map","name":"Episode map","model":"Gemini 4 Carbon","tested":"medium","what":"Watches the whole episode: who the characters are, where scenes start and end"},
+ {"key":"factsheets","name":"Fact sheets","model":"Gemini 4 Hydrogen","tested":"low","what":"Describes every shot: who, hair, clothes, props, on-screen text"},
+ {"key":"scene_critic","name":"Scene critic, 2 passes","model":"Gemini 4 Carbon","tested":"medium","what":"Story logic, clarity, framing, line against picture, acting"},
+ {"key":"first_viewer","name":"First-time viewer","model":"Gemini 4 Hydrogen","tested":"low","what":"What a new viewer cannot follow"},
+ {"key":"consistency","name":"Character and set comparison","model":"Gemini 4 Hydrogen","tested":"medium","what":"Hair, glasses, clothes, lighting or props that change between shots"},
+ {"key":"defects","name":"Visual defects","model":"Gemini 4 Hydrogen","tested":"low","what":"Distorted hands and faces, glitches, garbled text"},
+ {"key":"lipsync","name":"Lip-sync","model":"Gemini 4 Hydrogen","tested":"low","what":"Mouth movement that does not fit the words"},
+ {"key":"verify_frames","name":"Frame verifier","model":"Claude Opus 5.5","tested":"medium","what":"Confirms or rejects every visual claim on the frames"},
+ {"key":"verify_clip","name":"Clip verifier","model":"Gemini 4 Neon","tested":"medium","what":"Confirms or rejects every audio or delivery claim on the clip"},
+ {"key":"filter","name":"Editor filter, 3 votes","model":"Claude Haiku 5.5","tested":"low","what":"Would a short-form editor write this note?"},
+ {"key":"wording","name":"Wording","model":"Claude Haiku 5.5","tested":"low","what":"Rewrites each note as one plain sentence"}
+]
+</script>
 <header>
-  <h1>Episode Reviewer</h1>
-  <span class="spacer"></span>
-  <span id="quota" style="display:none"></span>
-  <button class="ghost" id="again" style="display:none">Review another episode</button>
+  <div class="bar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M7 5v14l11-7z" fill="currentColor"/></svg></span>
+      Episode Reviewer
+    </div>
+    <nav aria-label="Sections">
+      <button id="tabNew" type="button">New review</button>
+      <button id="tabTested" type="button" hidden>Tested episodes</button>
+    </nav>
+    <span class="spacer"></span>
+    <span id="quota" class="pill" hidden></span>
+    <button id="signOut" class="link" type="button" hidden>Sign out</button>
+  </div>
 </header>
 <main>
-  <section id="start" class="card">
-    <h2 style="margin:0">Upload an episode</h2>
-    <p id="startHint">One video file, up to 5 minutes and 150 MB. The review takes 10 to 15 minutes.</p>
-    <div id="keys" style="display:none">
-      <div class="why">
-        <strong>This demo runs on your own API keys.</strong>
-        <p>This is a take-home project. I have already spent more than 100 euros of my own money on model calls while
-        building and testing it, and each review costs several dollars, so I cannot pay for further reviews myself.
-        A review of a 90-second episode costs roughly $6 to $9 on your accounts; a 3-minute one roughly $10 to $13.</p>
-        <p>Your keys are sent over HTTPS, used only for the review you start, and never stored on the server or written
-        to any log. They are remembered in this browser only, so you enter them once; "Forget my keys" removes them.
-        You can set a spending limit on a key, and delete it afterwards.</p>
-      </div>
-      <label for="orKey">OpenRouter API key <span class="req">required</span></label>
-      <input id="orKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-...">
-      <p class="hint">Runs Claude, which double-checks every visual finding.
-        <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">Get a key</a></p>
-      <label for="gmKey">Google Gemini API key <span class="opt">recommended</span></label>
-      <input id="gmKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
-      <p class="hint">Lets Gemini watch the video at full frame rate, which finds more issues. Without it, everything
-        runs through OpenRouter. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key</a></p>
-      <button class="ghost" id="forget" type="button" style="display:none; margin-top:12px; padding:5px 12px; font-size:13px">Forget my keys</button>
+  <!-- New review -->
+  <section id="home" class="narrow" hidden>
+    <div class="hero">
+      <h1>Review a microdrama episode</h1>
+      <p>Upload one episode and get a list of timecoded notes on character consistency, continuity, visual defects,
+        audio and story. Click a note and the player jumps to that moment.</p>
+      <p id="seeTested" hidden><button class="link" id="seeTestedBtn" type="button" style="padding-left:0; color:var(--accent); font-weight:600">
+        See three tested episodes next to the strategists' notes &rarr;</button></p>
     </div>
-    <label class="filebtn">Choose video<input id="file" type="file" accept="video/*" hidden></label>
+
+    <div class="card" id="keysCard" hidden>
+      <div class="head"><span class="num">1</span><h2>Your API keys</h2><span class="grow"></span><span id="keysChip" class="chip">Not entered</span></div>
+      <p class="sub">Each review runs on your own model accounts. The keys stay in this browser.</p>
+      <details class="why" open>
+        <summary>Why do I need my own keys?</summary>
+        <p>This is a take-home project. I have already spent more than 100 euros of my own money on model calls while
+          building and testing it, and each review costs several dollars, so I cannot pay for further reviews myself.
+          A review of a 90-second episode costs roughly $6 to $9 on your accounts; a 3-minute one roughly $10 to $13.</p>
+        <p>Your keys are sent over HTTPS, used only for the review you start, and never stored on the server or written
+          to any log. They are remembered in this browser only, so you enter them once; "Forget my keys" removes them.
+          You can set a spending limit on a key, and delete it afterwards.</p>
+      </details>
+      <div class="fields">
+        <div>
+          <label for="orKey">OpenRouter <span class="tag">required</span></label>
+          <div class="field"><input id="orKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-or-...">
+            <button class="peek" type="button" data-peek="orKey" aria-pressed="false">Show</button></div>
+          <p class="keymsg note" id="orMsg"></p>
+          <p class="hint">Runs Claude, which double-checks every visual finding.
+            <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">Get a key</a></p>
+        </div>
+        <div>
+          <label for="gmKey">Google Gemini <span class="tag">recommended</span></label>
+          <div class="field"><input id="gmKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza...">
+            <button class="peek" type="button" data-peek="gmKey" aria-pressed="false">Show</button></div>
+          <p class="keymsg note" id="gmMsg"></p>
+          <p class="hint">Lets Gemini watch the video at full frame rate, which finds more issues. Without it,
+            everything runs through OpenRouter. <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a key</a></p>
+        </div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn ghost small" id="checkKeys" type="button">Check keys</button>
+        <button class="btn ghost small" id="forget" type="button" hidden>Forget my keys</button>
+        <span class="hint" style="margin:0">Checking is free: it only asks each provider whether the key is valid.</span>
+      </div>
+    </div>
+
+    <div class="card" id="levelsCard">
+      <div class="head"><span class="num" id="levelsNum">2</span><h2>Models and reasoning</h2><span class="grow"></span><span id="levelsChip" class="chip ok">Tested settings</span></div>
+      <p class="sub">Every step uses the model it was tested with; the models cannot be changed. You can give a step more
+        reasoning than it was tested with, never less.</p>
+      <div class="row" style="margin-top:14px">
+        <button class="btn ghost small" id="useTested" type="button">Use tested settings</button>
+        <button class="btn ghost small" id="allHigh" type="button">Set everything to high</button>
+      </div>
+      <table class="steps-table" id="levels"><thead><tr><th>Step</th><th>Model</th><th>Reasoning</th></tr></thead><tbody></tbody></table>
+      <p class="legend">The dot marks the level every published result was measured with. Levels below it are locked.</p>
+      <div class="notice" id="raisedNote" hidden></div>
+    </div>
+
+    <div class="card" id="uploadCard">
+      <div class="head"><span class="num" id="uploadNum">3</span><h2>Episode</h2></div>
+      <p class="sub" id="uploadHint">One video file, up to 5 minutes and 150 MB. The review takes 10 to 15 minutes.</p>
+      <label class="drop" id="drop">
+        <input id="file" type="file" accept="video/*" style="position:absolute; opacity:0; width:1px; height:1px">
+        <strong>Drop a video here, or choose a file</strong>
+        <span>MP4, MOV or WebM</span>
+      </label>
+      <div class="picked" id="picked" hidden>
+        <div><div class="name" id="pickedName"></div><div class="info" id="pickedInfo"></div></div>
+        <button class="btn ghost small" id="unpick" type="button">Remove</button>
+      </div>
+      <p class="err" id="pickErr" role="alert" hidden></p>
+      <div class="startrow">
+        <button class="btn" id="startBtn" type="button" disabled>Start review</button>
+        <span class="hint" id="startHint" style="margin:0"></span>
+      </div>
+    </div>
   </section>
-  <section id="stepsCard" class="card">
-    <details id="stepsBox" open>
-      <summary>Review steps<span id="stepsHead"></span></summary>
-      <div class="bar"><i id="fill"></i></div>
-      <ol id="steps"></ol>
-    </details>
-    <p id="error" class="err" role="alert" style="display:none"></p>
-    <button id="retry" style="display:none">Run again</button>
+
+  <!-- Tested episodes -->
+  <section id="tested" hidden>
+    <div class="hero">
+      <h1>Tested episodes</h1>
+      <p>Three episodes reviewed with the tested settings. Open one to watch it with the reviewer's notes next to the
+        notes the strategists wrote on the same cut, and see which ones match.</p>
+    </div>
+    <div class="grid3" id="episodes"></div>
+    <p class="fine">Matches were decided by an automatic judge (Claude Haiku 5.5, three votes per pair), not by hand.
+      Strict means the same problem; lenient means the same moment and the same concern. Each episode was run once,
+      so these numbers are an indication, not a stable rate.</p>
   </section>
-  <section id="review">
-    <div><video id="video" controls playsinline preload="metadata"></video></div>
+
+  <!-- Progress -->
+  <section id="run" class="narrow" hidden>
+    <div class="card" id="runCard">
+      <details id="runBox" open>
+        <summary>Review steps<span id="runHead"></span></summary>
+        <div class="track"><i id="fill"></i></div>
+        <ol id="steps"></ol>
+      </details>
+      <p id="runErr" class="err" role="alert" hidden></p>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="retry" type="button" hidden>Run again</button>
+        <button class="btn ghost" id="backHome" type="button" hidden>Back to the start</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Result (an uploaded review or a tested episode) -->
+  <section id="result" hidden>
+    <div class="left">
+      <video id="video" controls playsinline preload="metadata"></video>
+      <div class="timeline" id="timeline" hidden></div>
+    </div>
     <div>
-      <p id="summary"></p>
-      <div id="filters"></div>
+      <div class="title"><h1 id="resTitle"></h1><p id="resSub"></p></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="tools" id="tools"></div>
+      <div class="filters" id="filters"></div>
       <div id="list"></div>
-      <footer id="footer"></footer>
+      <details class="used card" id="used"><summary>Models and reasoning used</summary>
+        <table class="steps-table" id="usedTable"><thead><tr><th>Step</th><th>Model</th><th>Reasoning</th></tr></thead><tbody></tbody></table>
+      </details>
+      <p class="fine" id="resNote"></p>
     </div>
   </section>
 </main>
 <script>
+"use strict";
 const $ = (id) => document.getElementById(id);
-const STEPS = [["check","Check the file"], ["upload","Upload the video"], ["queued","Start the review worker"],
+/** Builds an element. `props` are set as properties, except data-* / aria-* which are set as attributes. */
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith("data-") || k.startsWith("aria-") || k === "role" || k === "title") el.setAttribute(k, v);
+    else el[k] = v;
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+  return el;
+}
+const show = (el, on) => { el.hidden = !on; };
+const fmt = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return m + ":" + s.toFixed(1).padStart(4, "0"); };
+const span = (s) => { s = Math.round(s); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; };
+const LOCK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+
+async function api(path, options) {
+  // location.origin, not a relative path: a page opened as https://user:password@host cannot fetch relative URLs
+  const r = await fetch(location.origin + path, options);
+  if (r.status === 401) { location.href = "/login"; throw new Error("Sign in first."); }
+  if (!r.ok) {
+    let m = "Request failed (" + r.status + ")";
+    try { const j = await r.json(); m = (typeof j.error === "string" && j.error) || (typeof j.detail === "string" && j.detail) || m; } catch (e) {}
+    throw new Error(m);
+  }
+  return r.json();
+}
+
+/* ---------- models and reasoning ---------- */
+const STEPS_MODEL = JSON.parse($("model-steps").textContent);
+const LEVELS = ["low", "medium", "high"];
+const TESTED = Object.fromEntries(STEPS_MODEL.map((s) => [s.key, s.tested]));
+const LEVELS_STORE = "reviewer.efforts";
+/** Measured outcomes of raising a step, shown when a visitor raises it. Nothing here is an estimate. */
+const RAISED_FACTS = {
+  scene_critic: "Scene critic on high was tested once: the model spent its whole output allowance on reasoning, 16 of 22 calls returned nothing, and the step cost about $23 instead of about $3. The allowance for high has been doubled since; that fix has not been run.",
+  consistency: "Character and set comparison on high was tested together with a stronger frame verifier: one more lenient match on one episode, four more notes written, at a higher cost.",
+};
+let efforts = { ...TESTED };
+
+function loadLevels() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LEVELS_STORE) || "{}");
+    for (const [k, v] of Object.entries(saved)) if (k in TESTED && LEVELS.indexOf(v) >= LEVELS.indexOf(TESTED[k])) efforts[k] = v;
+  } catch (e) {}
+}
+const raised = (levels) => STEPS_MODEL.filter((s) => (levels[s.key] || s.tested) !== s.tested);
+/** Only the steps raised above their tested level are sent; the server fills in the rest and refuses anything lower. */
+const raisedOnly = () => Object.fromEntries(raised(efforts).map((s) => [s.key, efforts[s.key]]));
+
+function levelRows(tbody, levels, editable) {
+  tbody.innerHTML = "";
+  STEPS_MODEL.forEach((s) => {
+    const seg = h("div", { className: "seg" + (editable ? "" : " read"), role: "group", "aria-label": "Reasoning for " + s.name });
+    LEVELS.forEach((level) => {
+      const locked = LEVELS.indexOf(level) < LEVELS.indexOf(s.tested), on = (levels[s.key] || s.tested) === level;
+      if (!editable && !on && !(level === s.tested)) return;
+      const b = h("button", { type: "button", textContent: level, "aria-pressed": String(on), disabled: locked,
+        className: level === s.tested ? "tested" : "",
+        title: locked ? "Below the tested level" : level === s.tested ? "The tested level" : "Above the tested level" });
+      if (editable) b.onclick = () => { efforts[s.key] = level; saveLevels(); };
+      else b.tabIndex = -1;
+      seg.append(b);
+    });
+    const model = h("span", { className: "model" }); model.innerHTML = LOCK; model.append(s.model);
+    tbody.append(h("tr", null,
+      h("td", null, h("div", { className: "stepname", textContent: s.name }), h("div", { className: "stepwhat", textContent: s.what })),
+      h("td", null, model), h("td", null, seg)));
+  });
+}
+function saveLevels() {
+  try { const r = raisedOnly(); Object.keys(r).length ? localStorage.setItem(LEVELS_STORE, JSON.stringify(r)) : localStorage.removeItem(LEVELS_STORE); } catch (e) {}
+  renderLevels();
+}
+function renderLevels() {
+  levelRows($("levels").tBodies[0], efforts, true);
+  const up = raised(efforts), chip = $("levelsChip"), note = $("raisedNote");
+  chip.className = "chip " + (up.length ? "warn" : "ok");
+  chip.textContent = up.length ? up.length + (up.length === 1 ? " step" : " steps") + " above tested" : "Tested settings";
+  show(note, up.length > 0);
+  if (up.length) {
+    note.innerHTML = "";
+    note.append(h("strong", { textContent: "These settings are above what was tested." }),
+      " More reasoning costs more and takes longer. In the one full test with raised levels the review cost about three times as much (about $26.80 against $8.90) and found the same number of reference notes.");
+    const facts = up.map((s) => RAISED_FACTS[s.key]).filter(Boolean);
+    const untested = up.filter((s) => !RAISED_FACTS[s.key]).map((s) => s.name);
+    const ul = h("ul", null, facts.map((f) => h("li", { textContent: f })));
+    if (untested.length) ul.append(h("li", { textContent: "Never run above the tested level: " + untested.join("; ") + "." }));
+    note.append(ul);
+  }
+}
+$("useTested").onclick = () => { efforts = { ...TESTED }; saveLevels(); };
+$("allHigh").onclick = () => { for (const k of Object.keys(efforts)) efforts[k] = "high"; saveLevels(); };
+
+/* ---------- keys ---------- */
+let needKeys = false;
+const KEY_FIELDS = { orKey: "reviewer.openrouterKey", gmKey: "reviewer.geminiKey" };
+const keyOf = (id) => $(id).value.trim();
+function keysChip() {
+  const or = keyOf("orKey"), gm = keyOf("gmKey"), chip = $("keysChip");
+  chip.className = "chip " + (or ? (gm ? "ok" : "accent") : "");
+  chip.textContent = or ? (gm ? "Both keys saved in this browser" : "OpenRouter key saved; no Gemini key") : "Not entered";
+  show($("forget"), !!(or || gm));
+  updateStart();
+}
+function keyMsg(id, cls, text) { const el = $(id); el.className = "keymsg " + cls; el.textContent = text; }
+/** Keys are remembered in this browser (localStorage) so they are typed once; "Forget my keys" removes them. */
+function loadKeys() {
+  for (const [id, name] of Object.entries(KEY_FIELDS)) {
+    try { $(id).value = localStorage.getItem(name) || ""; } catch (e) {}
+    $(id).oninput = () => {
+      try { const v = keyOf(id); v ? localStorage.setItem(name, v) : localStorage.removeItem(name); } catch (e) {}
+      keyMsg(id === "orKey" ? "orMsg" : "gmMsg", "note", ""); keysChip();
+    };
+  }
+  document.querySelectorAll("[data-peek]").forEach((b) => { b.onclick = () => {
+    const input = $(b.dataset.peek), shown = input.type === "text";
+    input.type = shown ? "password" : "text"; b.textContent = shown ? "Show" : "Hide"; b.setAttribute("aria-pressed", String(!shown));
+  }; });
+  $("forget").onclick = () => {
+    for (const [id, name] of Object.entries(KEY_FIELDS)) { $(id).value = ""; try { localStorage.removeItem(name); } catch (e) {} }
+    keyMsg("orMsg", "note", ""); keyMsg("gmMsg", "note", ""); keysChip(); $("orKey").focus();
+  };
+  $("checkKeys").onclick = async () => {
+    if (!keyOf("orKey") && !keyOf("gmKey")) { keyMsg("orMsg", "bad", "Enter a key first."); return $("orKey").focus(); }
+    const b = $("checkKeys"); b.disabled = true; b.textContent = "Checking…";
+    try {
+      const r = await api("/api/keys/check", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey") }) });
+      const put = (id, state, has) => keyMsg(id, state.ok === true ? "ok" : state.ok === false ? "bad" : "note", has ? state.message : "");
+      put("orMsg", r.openrouter, keyOf("orKey")); put("gmMsg", r.gemini, keyOf("gmKey"));
+    } catch (e) { keyMsg("orMsg", "bad", e.message); }
+    b.disabled = false; b.textContent = "Check keys";
+  };
+  keysChip();
+}
+
+/* ---------- quota ---------- */
+let quota = null;
+/** Shows how many videos the site has reviewed and how many it will still accept. */
+async function refreshQuota() {
+  try {
+    const q = await api("/api/limit"); quota = q;
+    needKeys = !!q.keysRequired;
+    const el = $("quota"); el.innerHTML = ""; el.className = "pill" + (q.left === 0 ? " none" : "");
+    el.append("Reviews: ", h("b", { textContent: q.used + " of " + q.max + " used" }), " · ", h("b", { textContent: q.left + " left" }));
+    show(el, true); show($("signOut"), !!q.signOut);
+  } catch (e) { quota = null; /* a local run has no limit, no keys card and no sign-in */ }
+  show($("keysCard"), needKeys);
+  $("levelsNum").textContent = needKeys ? "2" : "1"; $("uploadNum").textContent = needKeys ? "3" : "2";
+  updateStart();
+}
+$("signOut").onclick = async () => { try { await fetch(location.origin + "/api/logout", { method: "POST" }); } catch (e) {} location.href = "/login"; };
+
+/* ---------- choosing a file ---------- */
+const MAX_SECONDS = 300, MAX_BYTES = 150 * 1024 * 1024;
+let chosen = null, currentId = null;
+function videoSeconds(file) {
+  return new Promise((resolve) => {
+    const v = document.createElement("video"), url = URL.createObjectURL(file);
+    const done = (d) => { URL.revokeObjectURL(url); resolve(d); };
+    v.preload = "metadata"; v.onloadedmetadata = () => done(v.duration); v.onerror = () => done(null); v.src = url;
+  });
+}
+function pickError(message) { $("pickErr").textContent = message; show($("pickErr"), !!message); }
+async function pick(file) {
+  pickError(""); chosen = null; show($("picked"), false);
+  if (file) {
+    if (file.type && !file.type.startsWith("video/")) pickError("That is not a video file.");
+    else if (file.size > MAX_BYTES) pickError("The file is " + (file.size / 1048576).toFixed(0) + " MB. The limit is 150 MB.");
+    else {
+      const seconds = await videoSeconds(file);
+      if (seconds !== null && isFinite(seconds) && seconds > MAX_SECONDS)
+        pickError("This video is " + Math.round(seconds) + " seconds long. The limit is " + MAX_SECONDS + " seconds.");
+      else {
+        chosen = { file, seconds };
+        $("pickedName").textContent = file.name;
+        $("pickedInfo").textContent = (file.size / 1048576).toFixed(1) + " MB" + (seconds && isFinite(seconds) ? " · " + span(seconds) : "");
+        show($("picked"), true);
+      }
+    }
+  }
+  show($("drop"), !chosen); updateStart();
+}
+function updateStart() {
+  const full = quota && quota.left === 0, missingKey = needKeys && !keyOf("orKey");
+  $("drop").classList.toggle("off", !!full); $("file").disabled = !!full;
+  $("startBtn").disabled = !chosen || full || missingKey;
+  $("startHint").textContent = full ? "This demo has reached its limit of reviewed videos."
+    : missingKey ? "Enter your OpenRouter API key first."
+    : !chosen ? "Choose a video to start."
+    : quota ? "Uses 1 of the " + quota.left + " reviews left on this demo." : "";
+}
+$("file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) pick(f); };
+$("unpick").onclick = () => pick(null);
+const drop = $("drop");
+["dragenter", "dragover"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((n) => drop.addEventListener(n, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => { const f = e.dataTransfer && e.dataTransfer.files[0]; if (f && !$("file").disabled) pick(f); });
+
+/* ---------- running a review ---------- */
+const STEPS = [["upload","Upload the video"], ["queued","Start the review worker"],
   ["ingest","Prepare the video"], ["speech","Transcribe dialogue"], ["audio","Measure audio"],
   ["keyframes","Extract frames"], ["episode_map","Watch the whole episode"], ["factsheets","Describe every shot"],
   ["editing_rules","Check the edit"], ["scene_critic","Review each scene"],
@@ -140,206 +591,277 @@ const STEPS = [["check","Check the file"], ["upload","Upload the video"], ["queu
   ["defects","Inspect frames for defects"], ["lipsync","Check lip-sync"], ["verify","Double-check every finding"],
   ["finalize","Write the notes"], ["saving","Save results"]];
 const ORDER = STEPS.map((s) => s[0]);
-const MARK = { waiting:"", loading:"", done:"\u2713", rejected:"\u2715", failed:"\u2715" };
-const WORD = { waiting:"Waiting", loading:"Loading", done:"Done", rejected:"Rejected", failed:"Failed" };
-let currentId = null, activeFilter = "All", lastReview = null, reached = -1;
-
-function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return m + ":" + s.toFixed(1).padStart(4, "0"); }
-function show(el, on, display) { el.style.display = on ? (display || "block") : "none"; }
+const MARK = { waiting:"", loading:"", done:"✓", rejected:"✕", failed:"✕" };
+const WORD = { waiting:"Waiting", loading:"Running", done:"Done", rejected:"Rejected", failed:"Failed" };
+let reached = -1, pollRun = 0;
 
 function buildSteps() {
   const ol = $("steps"); ol.innerHTML = ""; reached = -1;
   STEPS.forEach(([key, name]) => {
-    const li = document.createElement("li"); li.id = "step-" + key;
-    const dot = document.createElement("span"); dot.className = "dot"; dot.setAttribute("aria-hidden", "true");
-    const label = document.createElement("span"); label.className = "name"; label.textContent = name;
-    const state = document.createElement("span"); state.className = "state";
-    li.append(dot, label, state); ol.appendChild(li);
+    ol.append(h("li", { id: "step-" + key }, h("span", { className: "dot", "aria-hidden": "true" }),
+      h("span", { className: "name", textContent: name }), h("span", { className: "state" })));
     setStep(key, "waiting");
   });
-  show($("stepsCard"), true); $("stepsBox").open = true; show($("error"), false); show($("retry"), false);
+  $("runBox").open = true; $("fill").style.width = "0"; $("runHead").textContent = "";
+  show($("runErr"), false); show($("retry"), false); show($("backHome"), false);
 }
 function setStep(key, state, note) {
   const li = $("step-" + key); if (!li) return;
   li.className = state; li.querySelector(".dot").textContent = MARK[state];
   li.querySelector(".state").textContent = note || WORD[state];
 }
-/** Marks every step before `key` done and `key` itself as loading. */
+/** Marks every step before `key` done and `key` itself as running. */
 function reach(key, note) {
   const at = ORDER.indexOf(key); if (at < 0) return;
   for (let i = 0; i < at; i++) if ($("step-" + ORDER[i]).className !== "done") setStep(ORDER[i], "done");
   setStep(key, "loading", note); reached = at;
   $("fill").style.width = Math.round(at / ORDER.length * 100) + "%";
-  $("stepsHead").textContent = "step " + (at + 1) + " of " + ORDER.length;
+  $("runHead").textContent = "step " + (at + 1) + " of " + ORDER.length;
 }
-function fail(message, canRetry, state) {
+function fail(message, canRetry) {
   if (!$("steps").children.length) buildSteps();
-  setStep(ORDER[Math.max(0, reached)], state || "failed");
-  $("stepsHead").textContent = state === "rejected" ? "rejected" : "failed";
-  $("error").textContent = message; show($("error"), true); show($("retry"), !!canRetry, "inline-block");
-  if (!canRetry || needKeys) show($("start"), true);  // with keys in play, a failure may be a wrong key to correct
+  setStep(ORDER[Math.max(0, reached)], "failed");
+  $("runHead").textContent = "failed";
+  $("runErr").textContent = message; show($("runErr"), true); show($("retry"), !!canRetry); show($("backHome"), true);
 }
-
-async function api(path, options) {
-  // location.origin, not a relative path: a page opened as https://user:password@host cannot fetch relative URLs
-  const r = await fetch(location.origin + path, options);
-  if (!r.ok) { let m = "Request failed (" + r.status + ")"; try { const j = await r.json(); m = j.error || j.detail || m; } catch (e) {}
-    throw new Error(m); }
-  return r.json();
-}
-
-function put(url, file, onProgress) {
-  return new Promise((resolve, reject) => {
-    const x = new XMLHttpRequest();
-    x.open("PUT", url);
-    x.setRequestHeader("Content-Type", "video/mp4");
-    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
-    x.onload = () => (x.status >= 200 && x.status < 300) ? resolve() : reject(new Error("Upload failed (" + x.status + ")"));
-    x.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
-    x.send(file);
-  });
-}
-
-const MAX_SECONDS = 300;
-let needKeys = false;
-const KEY_FIELDS = { orKey: "reviewer.openrouterKey", gmKey: "reviewer.geminiKey" };
-/** Keys are remembered in this browser (localStorage) so they are typed once; "Forget my keys" removes them. */
-function loadKeys() {
-  const saved = () => Object.keys(KEY_FIELDS).some((id) => $(id).value.trim());
-  for (const [id, name] of Object.entries(KEY_FIELDS)) {
-    try { $(id).value = localStorage.getItem(name) || ""; } catch (e) {}
-    $(id).oninput = () => {
-      try { const v = $(id).value.trim(); v ? localStorage.setItem(name, v) : localStorage.removeItem(name); } catch (e) {}
-      show($("forget"), saved(), "inline-block");
-    };
-  }
-  $("forget").onclick = () => {
-    for (const [id, name] of Object.entries(KEY_FIELDS)) { $(id).value = ""; try { localStorage.removeItem(name); } catch (e) {} }
-    show($("forget"), false); $("orKey").focus();
-  };
-  show($("forget"), saved(), "inline-block");
-}
-const keyOf = (id) => $(id).value.trim();
-function videoSeconds(file) {
-  return new Promise((resolve) => {
-    const v = document.createElement("video"), url = URL.createObjectURL(file);
-    const done = (d) => { URL.revokeObjectURL(url); resolve(d); };
-    v.preload = "metadata";
-    v.onloadedmetadata = () => done(v.duration);
-    v.onerror = () => done(null);
-    v.src = url;
-  });
-}
-
-/** Shows how many videos the site has reviewed and how many it will still accept. */
-async function refreshQuota() {
+async function startUpload() {
+  if (!chosen) return;
+  if (needKeys && !keyOf("orKey")) return $("orKey").focus();
+  view("run"); buildSteps(); reach("upload", "0%");
   try {
-    const q = await api("/api/limit"), el = $("quota");
-    needKeys = !!q.keysRequired; show($("keys"), needKeys && !lastReview);
-    el.innerHTML = ""; el.className = q.left === 0 ? "none" : "";
-    const used = document.createElement("b"); used.textContent = q.used + " of " + q.max;
-    const left = document.createElement("b"); left.textContent = q.left + " left";
-    el.append("Videos reviewed: ", used, " · ", left);
-    show(el, true, "inline-block");
-    $("file").disabled = q.left === 0;
-    document.querySelector(".filebtn").style.opacity = q.left === 0 ? ".45" : "";
-    if (q.left === 0) $("startHint").textContent = "This demo has reached its limit of reviewed videos.";
-  } catch (e) { /* the counter is optional: a local run has no limit */ }
-}
-
-async function startUpload(file) {
-  buildSteps(); reach("check");
-  if (needKeys && !keyOf("orKey")) { $("orKey").focus(); return fail("Enter your OpenRouter API key first.", false, "rejected"); }
-  if (file.size > 150 * 1024 * 1024) return fail("The file is larger than 150 MB.", false, "rejected");
-  const seconds = await videoSeconds(file);
-  if (seconds !== null && isFinite(seconds) && seconds > MAX_SECONDS)
-    return fail("This video is " + Math.round(seconds) + " seconds long. The limit is " + MAX_SECONDS + " seconds.",
-                false, "rejected");
-  try {
-    show($("start"), false);
-    reach("upload", "0%");
     const up = await api("/api/uploads", { method: "POST" });
     currentId = up.id;
-    await put(up.uploadUrl, file, (f) => setStep("upload", "loading", Math.round(f * 100) + "%"));
-  } catch (e) { return fail(e.message); }
+    await new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open("PUT", up.uploadUrl); x.setRequestHeader("Content-Type", "video/mp4");
+      x.upload.onprogress = (e) => { if (e.lengthComputable) setStep("upload", "loading", Math.round(e.loaded / e.total * 100) + "%"); };
+      x.onload = () => (x.status >= 200 && x.status < 300) ? resolve() : reject(new Error("Upload failed (" + x.status + ")"));
+      x.onerror = () => reject(new Error("Upload failed. Check your connection and try again."));
+      x.send(chosen.file);
+    });
+  } catch (e) { return fail(e.message, false); }
   // The video is uploaded: a failure from here on (a wrong key, say) can be run again without uploading it twice.
   try { await startReview(); } catch (e) { fail(e.message, true); }
 }
-
 async function startReview() {
   if (!$("steps").children.length) buildSteps();
-  show($("error"), false); show($("retry"), false);
+  show($("runErr"), false); show($("retry"), false); show($("backHome"), false);
   reach("queued");
   await api("/api/reviews", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: currentId, mode: "best", openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey") }) });
+    body: JSON.stringify({ id: currentId, openrouterKey: keyOf("orKey"), geminiKey: keyOf("gmKey"), efforts: raisedOnly() }) });
   history.replaceState(null, "", "?id=" + currentId);
-  refreshQuota();
-  poll();
+  refreshQuota(); poll(++pollRun);
 }
-
-async function poll() {
+async function poll(run) {
+  if (run !== pollRun) return;
   try {
     const job = await api("/api/reviews/" + currentId);
-    if (job.status === "done") return render(job.review);
+    if (run !== pollRun) return;
+    if (job.status === "done") return showReview(job.review);
     if (job.status === "failed") { if (ORDER.includes(job.stage)) reach(job.stage); return fail(job.error || "The review failed.", true); }
     reach(job.status === "queued" || !ORDER.includes(job.stage) ? "queued" : job.stage);
   } catch (e) { if (reached < ORDER.indexOf("queued")) reach("queued"); }
-  setTimeout(poll, 2000);
+  setTimeout(() => poll(run), 2000);
 }
+$("startBtn").onclick = startUpload;
+$("retry").onclick = () => {
+  if (needKeys && !keyOf("orKey")) { go(""); return $("orKey").focus(); }
+  buildSteps(); startReview().catch((e) => fail(e.message, true));
+};
+$("backHome").onclick = () => go("");
 
-function render(review) {
-  lastReview = review;
+/* ---------- results: an uploaded review or a tested episode ---------- */
+let R = null;  // what is on screen: { kind, id, issues, notes, pairs, duration, ... }
+let listMode = "ai", matchMode = "strict", statusFilter = "all", catFilter = "All", selected = null;
+
+function showReview(review) {
   if (!$("steps").children.length) buildSteps();
   const took = review.seconds_by_stage || {};
   ORDER.forEach((key) => setStep(key, "done", took[key] != null ? "Done · " + took[key].toFixed(1) + " s" : "Done"));
-  $("fill").style.width = "100%"; $("stepsBox").open = false; show($("error"), false); show($("retry"), false);
-  $("stepsHead").textContent = "all " + ORDER.length + " done in " + Math.round(review.seconds) + " s";
-  show($("start"), false); show($("review"), true, "grid"); show($("again"), true, "inline-block");
-  const video = $("video");
-  if (!video.src) video.src = location.origin + "/api/reviews/" + currentId + "/video";
-  const cats = ["All", ...new Set(review.issues.map((i) => i.category))];
-  $("filters").innerHTML = "";
-  cats.forEach((c) => { const b = document.createElement("button"); b.textContent = c; b.className = c === activeFilter ? "" : "ghost";
-    b.onclick = () => { activeFilter = c; render(lastReview); }; $("filters").appendChild(b); });
-  const crit = review.issues.filter((i) => i.severity === "critical").length;
-  $("summary").textContent = review.issues.length + " issues (" + crit + " critical, " + (review.issues.length - crit) + " minor)";
+  $("fill").style.width = "100%"; $("runBox").open = false;
+  $("runHead").textContent = "all " + ORDER.length + " done in " + span(review.seconds);
+  open({ kind: "review", id: currentId, base: "/api/reviews/" + currentId, title: "Review", issues: review.issues, notes: [],
+         pairs: null, review, efforts: { ...TESTED, ...(review.efforts || {}) } });
+}
+function open(data) {
+  R = data; listMode = "ai"; matchMode = "strict"; statusFilter = "all"; catFilter = "All"; selected = null;
+  view(data.kind === "review" ? "review" : "example");
+  const video = $("video"), src = location.origin + data.base + "/video";
+  if (video.src !== src) { video.src = src; }
+  levelRows($("usedTable").tBodies[0], data.efforts, false);
+  renderResult();
+}
+/** issue index -> note index and back, for the matching that is switched on. */
+function matches() {
+  const pairs = R.pairs ? R.pairs[matchMode] : [];
+  return { byIssue: new Map(pairs.map(([i, j]) => [i, j])), byNote: new Map(pairs.map(([i, j]) => [j, i])) };
+}
+function tile(k, v, d) { return h("div", { className: "tile" }, h("div", { className: "k", textContent: k }), h("div", { className: "v" }, v), d && h("div", { className: "d", textContent: d })); }
+function toggle(label, options, current, onPick) {
+  const seg = h("div", { className: "seg", role: "group", "aria-label": label });
+  options.forEach(([value, text]) => seg.append(h("button", { type: "button", textContent: text, "aria-pressed": String(value === current),
+    onclick: () => onPick(value) })));
+  return seg;
+}
+function renderResult() {
+  const example = R.kind === "example", m = matches(), crit = R.issues.filter((i) => i.severity === "critical").length;
+  $("resTitle").textContent = example ? R.label + " · " + R.title : "Review finished";
+  $("resSub").textContent = example
+    ? "Reviewed with the tested settings. " + (R.run_note || "")
+    : "Click a note to jump to that moment in the video.";
+  const tiles = $("tiles"); tiles.innerHTML = "";
+  const up = raised(R.efforts);
+  if (example) {
+    tiles.append(...[
+      tile("Strategist notes found", [String(m.byNote.size), h("small", { textContent: " of " + R.notes.length })], matchMode === "strict" ? "strict: the same problem" : "lenient: same moment and concern"),
+      tile("Issues written", [String(R.issues.length), h("small", { textContent: " · " + m.byIssue.size + " matched" })], crit + " critical, " + (R.issues.length - crit) + " minor"),
+      R.cost_usd != null && tile("Cost", "about $" + R.cost_usd.toFixed(2), "as billed for the full run"),
+      R.seconds != null && tile("Time", span(R.seconds), span(R.duration) + " of video")].filter(Boolean));
+  } else {
+    const rv = R.review;
+    tiles.append(
+      tile("Issues", String(R.issues.length), crit + " critical, " + (R.issues.length - crit) + " minor"),
+      tile("Model cost", "$" + rv.cost_usd.toFixed(2), "at standard list prices"),
+      tile("Time", span(rv.seconds), rv.backend === "google" ? "Gemini called directly" : "everything through OpenRouter"),
+      tile("Reasoning", up.length ? up.length + " raised" : "Tested", up.length ? up.map((s) => s.name + " " + R.efforts[s.key]).join("; ") : "the levels the results were measured with"));
+  }
+  const tools = $("tools"); tools.innerHTML = "";
+  if (example) {
+    tools.append(
+      toggle("Which notes to list", [["ai", "Reviewer (" + R.issues.length + ")"], ["human", "Strategists (" + R.notes.length + ")"]], listMode,
+        (v) => { listMode = v; statusFilter = "all"; catFilter = "All"; selected = null; renderResult(); }),
+      h("span", { className: "lbl", textContent: "Matching" }),
+      toggle("Matching", [["strict", "Strict"], ["lenient", "Lenient"]], matchMode, (v) => { matchMode = v; renderResult(); }));
+  }
+  const filters = $("filters"); filters.innerHTML = "";
+  const chip = (text, count, on, onPick) => filters.append(h("button", { type: "button", "aria-pressed": String(on), onclick: onPick },
+    text, h("small", { textContent: String(count) })));
+  const ai = listMode === "ai", size = ai ? R.issues.length : R.notes.length, hit = ai ? m.byIssue : m.byNote;
+  if (example) {
+    [["all", "All", size], ["matched", ai ? "Matched a strategist note" : "Found by the reviewer", hit.size],
+     ["unmatched", ai ? "No matching note" : "Missed", size - hit.size]]
+      .forEach(([v, text, n]) => chip(text, n, statusFilter === v, () => { statusFilter = v; renderResult(); }));
+  }
+  if (ai) {
+    const cats = [...new Set(R.issues.map((i) => i.category))];
+    if (!example) chip("All", R.issues.length, catFilter === "All", () => { catFilter = "All"; renderResult(); });
+    cats.forEach((c) => chip(c, R.issues.filter((i) => i.category === c).length, catFilter === c,
+      () => { catFilter = catFilter === c ? "All" : c; renderResult(); }));
+  }
   const list = $("list"); list.innerHTML = "";
-  review.issues.filter((i) => activeFilter === "All" || i.category === activeFilter).forEach((issue) => {
-    const el = document.createElement("button"); el.className = "issue";
-    const meta = document.createElement("div"); meta.className = "meta";
-    const tc = document.createElement("span"); tc.className = "tc"; tc.textContent = fmt(issue.timecode);
-    const sev = document.createElement("span"); sev.className = "sev " + issue.severity; sev.textContent = issue.severity;
-    const cat = document.createElement("span"); cat.className = "cat"; cat.textContent = issue.category;
-    meta.append(tc, sev, cat);
-    const text = document.createElement("div"); text.textContent = issue.description;
-    el.append(meta, text);
-    if (issue.evidence && issue.evidence.length) {
-      const thumbs = document.createElement("div"); thumbs.className = "thumbs";
-      issue.evidence.slice(0, 3).forEach((name) => { const img = document.createElement("img"); img.loading = "lazy";
-        img.alt = "evidence frame"; img.src = location.origin + "/api/reviews/" + currentId + "/evidence/" + name; thumbs.appendChild(img); });
-      el.appendChild(thumbs);
-    }
-    el.onclick = () => { document.querySelectorAll(".issue.active").forEach((n) => n.classList.remove("active"));
-      el.classList.add("active"); video.currentTime = Math.max(0, issue.timecode - 0.5); video.play(); };
-    list.appendChild(el);
-  });
-  if (!review.issues.length) list.innerHTML = '<div class="card">No issues found.</div>';
-  const warn = review.warnings && review.warnings.length ? " · partial review: " + review.warnings.join("; ") : "";
-  $("footer").textContent = "Review cost $" + review.cost_usd.toFixed(2) + " · " + Math.round(review.seconds) + " s · "
-    + review.backend + warn;
+  const keep = (idx) => statusFilter === "all" || (statusFilter === "matched") === hit.has(idx);
+  if (ai) R.issues.forEach((issue, i) => { if (keep(i) && (catFilter === "All" || issue.category === catFilter)) list.append(issueCard(issue, i, m)); });
+  else R.notes.forEach((note, j) => { if (keep(j)) list.append(noteCard(note, j, m)); });
+  if (!list.children.length) list.append(h("div", { className: "empty", textContent: size ? "Nothing matches these filters." : "No issues found." }));
+  const warn = !example && R.review.warnings && R.review.warnings.length ? "Partial review: " + R.review.warnings.join("; ") + ". " : "";
+  $("resNote").textContent = warn + (example
+    ? "Matches were decided by an automatic judge (Claude Haiku 5.5, three votes per pair), not by hand. An issue with no matching note is not necessarily wrong: strategists do not write down everything they see."
+    : "");
+  show($("resNote"), !!$("resNote").textContent);
+  drawTimeline(m);
+}
+function issueCard(issue, i, m) {
+  const j = m.byIssue.get(i), example = R.kind === "example";
+  const el = h("button", { type: "button", className: "item" + (selected && selected.kind === "ai" && selected.index === i ? " active" : ""), id: "ai-" + i },
+    h("span", { className: "meta" }, h("span", { className: "tc", textContent: fmt(issue.timecode) }),
+      h("span", { className: "sev " + issue.severity, textContent: issue.severity }), h("span", { className: "cat", textContent: issue.category }),
+      h("span", { className: "grow" }), example && (j !== undefined ? h("span", { className: "chip ok", textContent: "✓ Matches a strategist note" })
+        : h("span", { className: "chip", textContent: "No matching note" }))),
+    h("span", { textContent: issue.description }));
+  if (issue.evidence && issue.evidence.length) el.append(h("span", { className: "thumbs" }, issue.evidence.slice(0, 3).map((name) =>
+    h("img", { loading: "lazy", alt: "evidence frame", src: location.origin + R.base + "/evidence/" + name }))));
+  if (j !== undefined) el.append(h("span", { className: "pair human" }, h("b", { textContent: "Strategist at " + fmt(R.notes[j].time) + ": " }), R.notes[j].text));
+  el.onclick = () => select("ai", i, false);
+  return el;
+}
+function noteCard(note, j, m) {
+  const i = m.byNote.get(j);
+  const el = h("button", { type: "button", className: "item" + (selected && selected.kind === "human" && selected.index === j ? " active" : ""), id: "human-" + j },
+    h("span", { className: "meta" }, h("span", { className: "tc", textContent: fmt(note.time) }), h("span", { className: "chip human", textContent: "Strategist" }),
+      h("span", { className: "grow" }), i !== undefined ? h("span", { className: "chip ok", textContent: "✓ Found" }) : h("span", { className: "chip", textContent: "Missed" })),
+    h("span", { textContent: note.text }));
+  if (i !== undefined) el.append(h("span", { className: "pair ai" }, h("b", { textContent: "Reviewer at " + fmt(R.issues[i].timecode) + ": " }), R.issues[i].description));
+  el.onclick = () => select("human", j, false);
+  return el;
+}
+/** Highlights one note, lists it if a filter or the other list hides it, and seeks the player to it. */
+function select(kind, index, scroll) {
+  selected = { kind, index };
+  if (kind !== listMode || !$(kind + "-" + index)) { listMode = kind; statusFilter = "all"; catFilter = "All"; }
+  renderResult();
+  const el = $(kind + "-" + index);
+  if (el && scroll) el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  const t = kind === "ai" ? R.issues[index].timecode : R.notes[index].time, video = $("video");
+  video.currentTime = Math.max(0, t - 0.5); video.play().catch(() => {});
+}
+function drawTimeline(m) {
+  const box = $("timeline"), video = $("video");
+  const total = R.duration || (isFinite(video.duration) ? video.duration : 0);
+  show(box, total > 0); if (!total) return;
+  box.innerHTML = "";
+  const lane = (label, kind, items, time, cls, hit) => {
+    const rail = h("div", { className: "rail" });
+    items.forEach((it, n) => rail.append(h("button", { type: "button", "aria-label": label + " note at " + fmt(time(it)),
+      title: fmt(time(it)) + " · " + (it.description || it.text),
+      className: "tick " + cls(it) + (R.pairs && !hit.has(n) ? " dim" : "") + (selected && selected.kind === kind && selected.index === n ? " on" : ""),
+      style: "left:" + Math.min(100, time(it) / total * 100) + "%", onclick: () => select(kind, n, true) })));
+    rail.append(h("i", { className: "playhead" }));
+    box.append(h("div", { className: "lane" }, h("span", { textContent: label }), rail));
+  };
+  if (R.pairs) box.append(h("div", { className: "lane", style: "margin-bottom:6px" }, h("span"), h("span", { textContent: "Bright marks are matched; faint ones are not." })));
+  lane("Reviewer", "ai", R.issues, (i) => i.timecode, (i) => i.severity, m.byIssue);
+  if (R.notes.length) lane("Strategists", "human", R.notes, (n) => n.time, () => "human", m.byNote);
+  movePlayhead();
+}
+function movePlayhead() {
+  const video = $("video"), total = (R && R.duration) || (isFinite(video.duration) ? video.duration : 0); if (!total) return;
+  document.querySelectorAll(".playhead").forEach((p) => { p.style.left = Math.min(100, video.currentTime / total * 100) + "%"; });
+}
+$("video").addEventListener("timeupdate", movePlayhead);
+$("video").addEventListener("loadedmetadata", () => { if (R && !R.duration) drawTimeline(matches()); });
+
+/* ---------- tested episodes ---------- */
+let examples = [];
+async function loadExamples() {
+  try { examples = (await api("/api/examples")).examples || []; } catch (e) { examples = []; }
+  show($("tabTested"), examples.length > 0); show($("seeTested"), examples.length > 0);
+  const box = $("episodes"); box.innerHTML = "";
+  examples.forEach((e) => box.append(h("button", { type: "button", className: "ep", onclick: () => go("?example=" + e.id) },
+    h("div", null, h("div", { className: "t", textContent: e.label }), h("div", { className: "s", textContent: e.title }), h("div", { className: "s", textContent: span(e.duration) + " of video" })),
+    h("div", { className: "big" }, e.strict + "–" + e.lenient, h("small", { textContent: " of " + e.n_notes + " strategist notes found" })),
+    h("div", { className: "s", textContent: e.n_issues + " issues written" + (e.cost_usd != null ? " · about $" + e.cost_usd.toFixed(2) : "") + (e.seconds != null ? " · " + span(e.seconds) : "") }),
+    h("div", { className: "open", textContent: "Open the review →" }))));
+}
+async function openExample(id) {
+  try {
+    const d = await api("/api/examples/" + encodeURIComponent(id));
+    open({ ...d, kind: "example", base: "/api/examples/" + d.id, efforts: { ...TESTED, ...(d.efforts || {}) } });
+  } catch (e) { go("?tab=tested"); }
 }
 
-$("file").onchange = (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) startUpload(f); };
-$("retry").onclick = () => {
-  buildSteps();
-  if (needKeys && !keyOf("orKey")) { show($("start"), true); $("orKey").focus(); return fail("Enter your OpenRouter API key, then run again.", true); }
-  startReview().catch((e) => fail(e.message, true));
-};
-loadKeys();
-$("again").onclick = () => { location.href = location.pathname; };
-refreshQuota();
-const existing = new URLSearchParams(location.search).get("id");
-if (existing) { currentId = existing; show($("start"), false); buildSteps(); reach("queued"); poll(); }
+/* ---------- navigation ---------- */
+function view(name) {
+  show($("home"), name === "home"); show($("tested"), name === "tested");
+  show($("run"), name === "run" || name === "review"); show($("result"), name === "review" || name === "example");
+  const tested = name === "tested" || name === "example";
+  $(tested ? "tabTested" : "tabNew").setAttribute("aria-current", "page");
+  $(tested ? "tabNew" : "tabTested").removeAttribute("aria-current");
+  if (name !== "review" && name !== "example") { const v = $("video"); v.pause(); R = null; }
+  window.scrollTo(0, 0);
+}
+function route() {
+  const q = new URLSearchParams(location.search); pollRun++;
+  if (q.get("example")) return openExample(q.get("example"));
+  if (q.get("id")) { currentId = q.get("id"); view("run"); buildSteps(); reach("queued"); return poll(pollRun); }
+  view(q.get("tab") === "tested" ? "tested" : "home");
+}
+function go(search) { history.pushState(null, "", search || location.pathname); route(); }
+$("tabNew").onclick = () => go("");
+$("tabTested").onclick = $("seeTestedBtn").onclick = () => go("?tab=tested");
+window.addEventListener("popstate", route);
+
+loadKeys(); loadLevels(); renderLevels();
+Promise.all([refreshQuota(), loadExamples()]).then(route);
 </script>
 </body>
 </html>

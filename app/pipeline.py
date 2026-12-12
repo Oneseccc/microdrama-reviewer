@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from app.config import MAX_DURATION_S, Settings, settings_valid
+from app.config import MAX_DURATION_S, Settings, resolve_efforts, settings_valid
 from app.context import CostLedger, ReviewContext
 from app.llm.base import LLM
 from app.media import MediaError, extract_audio, make_proxy, probe
@@ -62,12 +62,13 @@ def make_llm(ledger: CostLedger, settings: Settings, job_dir: Path, cache_dir: P
 async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, llm: LLM,
                      progress: Callable[[str, float], None] | None = None,
                      ledger: CostLedger | None = None, ctx_sink: list | None = None,
-                     max_duration: float = MAX_DURATION_S) -> Review:
+                     max_duration: float = MAX_DURATION_S, efforts: dict[str, str] | None = None) -> Review:
     started = time.monotonic()
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
     progress = progress or (lambda stage, frac: None)
-    ctx = ReviewContext(job_dir=job_dir, mode=mode, settings=settings, progress=progress)
+    ctx = ReviewContext(job_dir=job_dir, mode=mode, settings=settings, progress=progress,
+                        efforts=resolve_efforts(efforts))
     if ledger is not None:
         ctx.ledger = ledger
     if ctx_sink is not None:
@@ -99,4 +100,4 @@ async def run_review(src: Path, job_dir: Path, mode: str, settings: Settings, ll
     progress("done", 1.0)
     return Review(issues=ctx.issues, warnings=ctx.warnings, cost_usd=ctx.ledger.total_usd(),
                   seconds=time.monotonic() - started, mode=mode, backend=settings.backend,
-                  cost_by_stage=ctx.ledger.by_stage(), seconds_by_stage=timings)
+                  cost_by_stage=ctx.ledger.by_stage(), seconds_by_stage=timings, efforts=ctx.efforts)

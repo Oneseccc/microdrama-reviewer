@@ -26,9 +26,6 @@ class ModeConfig(BaseModel):
     av_verify_model: str
     filter_model: str
     first_viewer: bool
-    critic_effort: str = "medium"
-    consistency_effort: str = "medium"
-    verify_effort: str = "medium"
 
 
 CARBON = "google/gemini-4-carbon"
@@ -53,6 +50,28 @@ MODES: dict[str, ModeConfig] = {
 }
 MODES["hydrogen"] = MODES["best"].model_copy(update=dict(map_model=HYDROGEN, critic_model=HYDROGEN))
 DEFAULT_MODE = "best"
+
+# Reasoning level per model step. These are the levels every reported result was measured with.
+EFFORT_LEVELS = ("low", "medium", "high")
+TESTED_EFFORTS: dict[str, str] = {
+    "episode_map": "medium", "factsheets": "low", "scene_critic": "medium", "first_viewer": "low",
+    "consistency": "medium", "defects": "low", "lipsync": "low", "verify_frames": "medium",
+    "verify_clip": "medium", "filter": "low", "wording": "low",
+}
+
+
+def resolve_efforts(requested: dict[str, str] | None) -> dict[str, str]:
+    """The tested level for every step, raised where `requested` asks. A step can go up, never down."""
+    out = dict(TESTED_EFFORTS)
+    for step, level in (requested or {}).items():
+        if step not in TESTED_EFFORTS:
+            raise ValueError(f"Unknown step: {step}")
+        if level not in EFFORT_LEVELS:
+            raise ValueError(f"Unknown reasoning level for {step}: {level}")
+        if EFFORT_LEVELS.index(level) < EFFORT_LEVELS.index(TESTED_EFFORTS[step]):
+            raise ValueError(f"{step} cannot run below the tested level ({TESTED_EFFORTS[step]})")
+        out[step] = level
+    return out
 
 # Used by the Google client only (OpenRouter reports cost itself): $ per 1M input, output tokens.
 PRICES: dict[str, tuple[float, float]] = {

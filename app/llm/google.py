@@ -26,6 +26,12 @@ def google_cost(model: str, input_tokens: int, output_tokens: int) -> float:
     return input_tokens / 1e6 * price_in + output_tokens / 1e6 * price_out
 
 
+def output_allowance(effort: str) -> int:
+    """Thinking is paid for from the output allowance. At high reasoning the tested 16,000 tokens ran out before
+    the answer on most scene-critic calls, so high gets 32,768, the largest value every Gemini model here accepts."""
+    return 32768 if effort == "high" else 16000
+
+
 def classify(code: int) -> str:
     """retry: transient; fallback: this account cannot serve the call (billing, quota, permission); fatal: bad request."""
     if code in (402, 403):
@@ -121,7 +127,7 @@ class GoogleLLM(LLM):
             response_schema=schema,
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_HIGH,
             thinking_config=types.ThinkingConfig(thinking_level=effort.upper()),
-            max_output_tokens=16000,
+            max_output_tokens=output_allowance(effort),
         )
         model_id = google_model_id(model)
         async with self._sem:

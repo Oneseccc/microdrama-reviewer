@@ -3,7 +3,7 @@ import asyncio
 
 from app.llm.base import LLMError
 from app.schemas import Candidate, FactSheet
-from app.stages.common import mode, next_id, shot_ref, tc
+from app.stages.common import effort, mode, next_id, shot_ref, tc
 from app.stages.keyframes import keyframe_path
 
 PROMPT = """You are logging one shot of a short vertical drama for a continuity supervisor. You get up to three
@@ -55,6 +55,7 @@ async def factsheet_stage(ctx, llm) -> None:
                                previous=previous)
         try:
             sheet: FactSheet = await llm.ask(model=m.sheet_model, prompt=prompt, schema=FactSheet, stage="factsheets",
+                                             effort=effort(ctx, "factsheets"),
                                              images=images, video=shot_ref(ctx, shot, ctx.settings.sheet_fps))
         except LLMError:
             failed += 1

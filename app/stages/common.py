@@ -9,6 +9,11 @@ def mode(ctx: ReviewContext):
     return MODES[ctx.mode]
 
 
+def effort(ctx: ReviewContext, step: str) -> str:
+    """The reasoning level this review uses for one model step."""
+    return ctx.efforts[step]
+
+
 def next_id(ctx: ReviewContext, prefix: str) -> str:
     n = ctx.extra.get("_seq", 0) + 1
     ctx.extra["_seq"] = n

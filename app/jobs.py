@@ -34,7 +34,7 @@ class Job(BaseModel):
 class JobRunner:
     def __init__(self, storage: Storage, work_root: Path, heartbeat_s: float = 15.0) -> None:
         self.storage, self.work_root, self.heartbeat_s = storage, Path(work_root), heartbeat_s
-        self._queue: list[tuple[str, str]] = []
+        self._queue: list[tuple[str, str, dict[str, str] | None, dict[str, str] | None]] = []
         self._active: str | None = None
         self._task: asyncio.Task | None = None
 
@@ -50,24 +50,26 @@ class JobRunner:
         job.heartbeat = time.time()
         self.storage.put_json(f"jobs/{job.id}/job.json", job.model_dump())
 
-    def submit(self, id: str, mode: str, keys: dict[str, str] | None = None) -> None:
-        """`keys` are the visitor's own model keys. They live in memory for this job only and are never stored."""
-        if id == self._active or any(i == id for i, _, _ in self._queue):
+    def submit(self, id: str, mode: str, keys: dict[str, str] | None = None,
+               efforts: dict[str, str] | None = None) -> None:
+        """`keys` are the visitor's own model keys. They live in memory for this job only and are never stored.
+        `efforts` raises the reasoning level of chosen steps above the tested one."""
+        if id == self._active or any(queued[0] == id for queued in self._queue):
             return
         existing = self.storage.get_json(f"jobs/{id}/job.json")
         if existing and existing.get("status") == "done":
             return
-        self._queue.append((id, mode, keys))
+        self._queue.append((id, mode, keys, efforts))
         self._write(Job(id=id, status="queued", heartbeat=time.time()))
         if self._task is None or self._task.done():
             self._task = asyncio.get_running_loop().create_task(self._drain())
 
     async def _drain(self) -> None:
         while self._queue:
-            id, mode, keys = self._queue.pop(0)
+            id, mode, keys, efforts = self._queue.pop(0)
             self._active = id
             try:
-                await self._run(id, mode, keys)
+                await self._run(id, mode, keys, efforts)
             except Exception:  # never let one job kill the worker
                 log.exception("job %s crashed", id)
             finally:
@@ -77,7 +79,8 @@ class JobRunner:
         data = self.storage.get_json("spend/total.json")
         return float(data["total"]) if data else 0.0
 
-    async def _run(self, id: str, mode: str, keys: dict[str, str] | None = None) -> None:
+    async def _run(self, id: str, mode: str, keys: dict[str, str] | None = None,
+                   efforts: dict[str, str] | None = None) -> None:
         job = Job(id=id, status="running", stage="starting", heartbeat=time.time())
         self._write(job)
         work = self.work_root / id
@@ -111,7 +114,7 @@ class JobRunner:
             llm = make_llm(ledger, settings, work, keys=keys) if own_keys else make_llm(ledger, settings, work)
             review = await run_review(src, work, mode if mode in config.MODES else config.DEFAULT_MODE, settings, llm,
                                       progress=progress, ledger=ledger,
-                                      max_duration=config.MAX_UPLOAD_DURATION_S)
+                                      max_duration=config.MAX_UPLOAD_DURATION_S, efforts=efforts)
             job.stage = "saving"
             await asyncio.to_thread(self.storage.put_file, f"jobs/{id}/proxy.mp4", work / "proxy.mp4", "video/mp4")
             for p in sorted((work / "evidence").glob("*.jpg")) if (work / "evidence").exists() else []:

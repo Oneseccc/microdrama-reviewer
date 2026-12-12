@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from app.llm.base import LLMError, VideoRef
 from app.schemas import Candidate
-from app.stages.common import mode, next_id, scene_shots, tc
+from app.stages.common import effort, mode, next_id, scene_shots, tc
 
 PRINCIPLES = (Path(__file__).parent.parent / "prompts" / "principles.md").read_text(encoding="utf-8")
 
@@ -74,7 +74,7 @@ async def scene_critic_stage(ctx, llm) -> None:
                                sheets=sheets, limit=max(1, (len(shots) + 1) // 2), run=run)
         try:
             out: CriticOut = await llm.ask(model=m.critic_model, prompt=prompt, schema=CriticOut, stage="scene_critic",
-                                           video=scene_ref(ctx, scene.index), effort=m.critic_effort)
+                                           video=scene_ref(ctx, scene.index), effort=effort(ctx, "scene_critic"))
         except LLMError:
             ctx.extra["critic_failed"] = ctx.extra.get("critic_failed", 0) + 1
             return []

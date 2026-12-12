@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from app.llm.base import LLMError, VideoRef
 from app.schemas import Candidate
-from app.stages.common import mode, next_id, scene_shots, tc
+from app.stages.common import effort, mode, next_id, scene_shots, tc
 
 
 class MentionGap(BaseModel):
@@ -66,7 +66,7 @@ async def first_viewer_stage(ctx, llm) -> None:
             f"S{s.index} {tc(s.start)}-{tc(s.end)} | " + " ".join(f"L{l.id} '{l.text}'" for l in ctx.lines if l.shot == s.index)
             for s in upto)
         try:
-            card = await llm.ask(model=m.viewer_model, schema=ViewerCard, stage="first_viewer",
+            card = await llm.ask(model=m.viewer_model, schema=ViewerCard, stage="first_viewer", effort=effort(ctx, "first_viewer"),
                                  prompt=PROMPT.format(table=table, first=shots[0].index, last=shots[-1].index),
                                  video=prefix_ref(ctx, scene.index))
         except LLMError:

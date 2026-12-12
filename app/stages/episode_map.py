@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from app import config
 from app.llm.base import VideoRef
 from app.schemas import Candidate, CastMember, Line, Scene, Shot
-from app.stages.common import mode, next_id, tc
+from app.stages.common import effort, mode, next_id, tc
 from app.stages.keyframes import keyframe_path
 
 
@@ -84,7 +84,7 @@ async def episode_map_stage(ctx, llm) -> None:
         if config.WHOLE_EPISODE_AS_FRAMES:
             kwargs["video"], kwargs["audio"] = None, ctx.audio
     result: EpisodeMap = await llm.ask(model=m.map_model, prompt=prompt, schema=EpisodeMap, stage="episode_map",
-                                       effort="medium", **kwargs)
+                                       effort=effort(ctx, "episode_map"), **kwargs)
     ctx.cast = result.cast
     ctx.scenes = repair_scenes(result.scenes, len(ctx.shots))
     for sc in ctx.scenes:
