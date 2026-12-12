@@ -24,11 +24,57 @@ Two more things on the site:
 - **Current setup.** The page lists every model step with its model and the reasoning level it was tested with. These
   are fixed: the page offers no way to change them. The levels a review ran with are stored with its result.
 - **Tested episodes.** The reference episodes can be opened with the reviewer's notes next to the strategists'
-  notes, the matches between them (strict or lenient) and a timeline of both. They are shown in two sections: a
-  review run on the live site with the current method, and the full runs of the earlier method. The videos and notes are internal
+  notes, the matches between them (strict or lenient) and a timeline of both. They are shown in three sections: a
+  review run on the live site with the current method, two runs of the newer method that was tried, and the full
+  runs of the earlier method. The videos and notes are internal
   material: they live only in the private R2 bucket behind the sign-in, never in this repository.
 
 The one-page write-up of the approach and results is in [WRITEUP.md](WRITEUP.md).
+
+## Where it stands
+
+The method the site reviews with is the best of everything measured on the three reference episodes. It is tagged
+`method-1` in git. The same summary is on the site, under "How it works".
+
+| Episode | Strategist notes found, strict to lenient | Notes written |
+|---|---|---|
+| A, 87 s | 12–18 of 38 (32–47%) | 35 |
+| B, 166 s | 1–4 of 14 (7–29%) | 37 |
+| C, 156 s | 3–6 of 16 (19–38%) | 31 |
+| **All three** | **16–28 of 68 (24–41%)** | **103** |
+
+One run per episode, matched by an automatic judge. Strict: the same problem. Lenient: the same moment and the same
+concern. A new run of episode A through the site found 10–12 with 33 notes, took 6 min 30 s and cost about $4.50.
+One prompt to a vision model, the standard approach, found 0 on episode A and 0–2 on episode B.
+
+<details>
+<summary><b>What made it better than the first version</b></summary>
+
+- **Calling Gemini directly, with the video at a chosen frame rate and resolution.** 12 to 15 notes found on episode A, against 10 when every call went through one gateway that gives no control over how the video is sampled.
+- **One scene-critic pass instead of two.** The notes of the second pass took places from first-pass notes that matched more often. With one pass episode A went from 9–14 to 10–15, B and C kept their matches, and the review lost 12 to 15% of its cost.
+- **Rule notes no longer compete with judgement notes for a place.** Notes from measured rules (two wide shots in a row, a shot too short to register) rank last, so on a dense episode the cap removed all of them, and they were the ones that matched. Limited per rule instead, episode A went from 9–14 to 12–18.
+- **The same remark at several places is one note.** One check wrote the same sentence up to 12 times in an episode. It is now one note that lists every place, which leaves room for other notes.
+- **The Standard price tier and steps running side by side.** The earlier full run of episode A took about 700 seconds and was billed about $8.90 at a price 1.8 times the standard one. The live run with the Standard tier asked for by name, and with independent steps running together, took 390 seconds and cost about $4.50.
+
+</details>
+
+<details>
+<summary><b>What was tried after it and did not beat it</b></summary>
+
+- **A reviewer described from the strategists' own notes.** All 143 example notes were read and turned into a description of how the strategists watch: eight questions they put to every shot, their taste, what they write most and what they never write. With it the scene critic also writes three more kinds of note and names a fix in each note. *Result:* No gain. Episode A: 12–14 of 38 found, against 12–18. Episode C: 1–3 of 16, against 3–6. It stays in the code behind a setting (REVIEWER_PROFILE); the site does not use it. Both runs are under "Tested episodes".
+- **Taking the limited notes from the whole episode instead of from its start.** A kind of note is limited to four per episode, and the four kept are the earliest. On episode C that drops confirmed notes from the second half, where 11 of the 16 strategist notes are. The kept notes were taken from four equal stretches of the episode instead, and five saved runs were replayed. *Result:* Episode C gained one or two matches, episode A lost three, episode B lost one lenient match: 26 strict matches in all against 29. It stays off (SPREAD_NOTES).
+- **Lifting every limit on the number of notes.** The same five saved runs were replayed with no limit per kind and no cap, so every confirmed note was shown. *Result:* At most one more strategist note found per episode (13–19, 1–4 and 4–7 with the site's method), for 8 to 16 more notes written. So the limits are not where the misses come from: a missed note was either never proposed by any check, or removed by the verifier or the filter.
+- **Measuring tools in place of asking a model.** A face comparison, a mouth-movement measure and a voice-emotion
+  model proposed four notes on the three episodes and the verifier confirmed none
+  ([docs/measured-checks.md](docs/measured-checks.md)).
+- **A cheaper model, or the highest reasoning level, for the scene critic.** The cheaper model found 4 to 5 fewer
+  notes per episode; with high reasoning most calls returned nothing and the step cost seven times more.
+
+</details>
+
+The rows behind these numbers are under [Experiments](#experiments), the second description of the reviewer under
+[Two descriptions of the reviewer](#two-descriptions-of-the-reviewer), and what the tool cannot do under
+[Known limits](#known-limits).
 
 ## What it checks
 

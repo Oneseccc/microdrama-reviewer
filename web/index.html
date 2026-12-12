@@ -305,7 +305,7 @@
       <p id="seeTested" hidden><button class="link" id="seeTestedBtn" type="button" style="padding-left:0; color:var(--accent); font-weight:600">
         See the tested episodes next to the strategists' notes &rarr;</button></p>
       <p><button class="link" id="seeLimitsBtn" type="button" style="padding-left:0; color:var(--accent); font-weight:600">
-        What it cannot do yet &rarr;</button></p>
+        Results so far and what it cannot do yet &rarr;</button></p>
     </div>
 
     <div class="card" id="uploadCard">
@@ -395,6 +395,34 @@
         proposes an issue; a different model has to confirm it on the frames or the clip before it is shown.</p>
     </div>
 
+    <h2 class="h2">The method that works best so far</h2>
+    <p>This is the method the site reviews with. It is the best of everything measured on the three reference
+      episodes; the ideas tried after it, listed further down, did not beat it.</p>
+    <div class="card" style="margin-top:14px; max-width:920px">
+      <table class="steps-table" style="margin-top:0"><thead><tr><th>Episode</th><th>Strategist notes found, strict to lenient</th><th>Notes written</th></tr></thead><tbody>
+        <tr><td>A, 87 s</td><td>12–18 of 38 (32–47%)</td><td>35</td></tr>
+        <tr><td>B, 166 s</td><td>1–4 of 14 (7–29%)</td><td>37</td></tr>
+        <tr><td>C, 156 s</td><td>3–6 of 16 (19–38%)</td><td>31</td></tr>
+        <tr><td><b>All three</b></td><td><b>16–28 of 68 (24–41%)</b></td><td><b>103</b></td></tr>
+      </tbody></table>
+      <p class="fine">One run per episode, matched by an automatic judge. Strict: the same problem. Lenient: the same moment and
+        the same concern. A new run of episode A through this site found 10–12 with 33 notes, took 6 min 30 s and cost about $4.50.
+        One prompt to a vision model, the standard approach, found 0 on episode A and 0–2 on episode B.</p>
+    </div>
+    <p style="margin-top:16px">What made it better than the first version. Open a point for the numbers.</p>
+    <div class="limits">
+      <details><summary>Calling Gemini directly, with the video at a chosen frame rate and resolution</summary>
+        <p>12 to 15 notes found on episode A, against 10 when every call went through one gateway that gives no control over how the video is sampled.</p></details>
+      <details><summary>One scene-critic pass instead of two</summary>
+        <p>The notes of the second pass took places from first-pass notes that matched more often. With one pass episode A went from 9–14 to 10–15, B and C kept their matches, and the review lost 12 to 15% of its cost.</p></details>
+      <details><summary>Rule notes no longer compete with judgement notes for a place</summary>
+        <p>Notes from measured rules (two wide shots in a row, a shot too short to register) rank last, so on a dense episode the cap removed all of them, and they were the ones that matched. Limited per rule instead, episode A went from 9–14 to 12–18.</p></details>
+      <details><summary>The same remark at several places is one note</summary>
+        <p>One check wrote the same sentence up to 12 times in an episode. It is now one note that lists every place, which leaves room for other notes.</p></details>
+      <details><summary>The Standard price tier and steps running side by side</summary>
+        <p>The earlier full run of episode A took about 700 seconds and was billed about $8.90 at a price 1.8 times the standard one. The live run with the Standard tier asked for by name, and with independent steps running together, took 390 seconds and cost about $4.50.</p></details>
+    </div>
+
     <h2 class="h2">What it cannot do yet</h2>
     <p>The tool reviews one uploaded video on its own, and nothing else is given with it. These are the things a
       strategist notes that it does not do, or does poorly. Open a point for the reason and for how it could be added.</p>
@@ -426,6 +454,35 @@
       <details><summary>A review takes minutes and costs dollars</summary>
         <p><b>Why:</b> The live run of an 87-second episode took 6 min 30 s and cost about $4.50. An upload can be up to 150 MB and 5 minutes long.</p>
         <p><b>How it could be added:</b> Google's Flex tier (half the Standard price, slower), fewer fact-sheet calls, the cheaper mode that is already in the code, and reviewing only the shots that changed since the last cut.</p></details>
+    </div>
+
+    <h2 class="h2">What was tried and did not work</h2>
+    <p>These were built and measured on the three test episodes, and left out of the tool because they did not help. Open a point for what was tried and what happened.</p>
+    <div class="limits">
+      <details><summary>A reviewer described from the strategists' own notes</summary>
+        <p><b>What was tried:</b> All 143 example notes were read and turned into a description of how the strategists watch: eight questions they put to every shot, their taste, what they write most and what they never write. With it the scene critic also writes three more kinds of note and names a fix in each note.</p>
+        <p><b>Result:</b> No gain. Episode A: 12–14 of 38 found, against 12–18. Episode C: 1–3 of 16, against 3–6. It stays in the code behind a setting (REVIEWER_PROFILE); the site does not use it. Both runs are under "Tested episodes".</p></details>
+      <details><summary>Taking the limited notes from the whole episode instead of from its start</summary>
+        <p><b>What was tried:</b> A kind of note is limited to four per episode, and the four kept are the earliest. On episode C that drops confirmed notes from the second half, where 11 of the 16 strategist notes are. The kept notes were taken from four equal stretches of the episode instead, and five saved runs were replayed.</p>
+        <p><b>Result:</b> Episode C gained one or two matches, episode A lost three, episode B lost one lenient match: 26 strict matches in all against 29. It stays off (SPREAD_NOTES).</p></details>
+      <details><summary>Lifting every limit on the number of notes</summary>
+        <p><b>What was tried:</b> The same five saved runs were replayed with no limit per kind and no cap, so every confirmed note was shown.</p>
+        <p><b>Result:</b> At most one more strategist note found per episode (13–19, 1–4 and 4–7 with the site's method), for 8 to 16 more notes written. So the limits are not where the misses come from: a missed note was either never proposed by any check, or removed by the verifier or the filter.</p></details>
+      <details><summary>A face comparison to catch a character who stops looking like themselves</summary>
+        <p><b>What was tried:</b> A small face model that runs on the processor compared each named character's face in every shot with that character's usual face, and proposed a note when the two did not match.</p>
+        <p><b>Result:</b> It proposed nothing on any episode. The one shot a strategist called "a different character" scored as an ordinary shot of her, and a bar high enough to catch it would flag almost a third of all faces. That note is probably about her whole look, which a face score does not measure.</p></details>
+      <details><summary>Measuring mouth movement for lip-sync</summary>
+        <p><b>What was tried:</b> In shots of one person, the movement of the mouth was measured frame by frame and compared with the times of the spoken lines: a still mouth during a line, or a moving mouth with no line.</p>
+        <p><b>Result:</b> Two notes proposed, both rejected by the verifier. One was a voice-over with a hand over the mouth, the other a man drinking from a glass. The measure only weakly tells a speaking mouth from a silent one.</p></details>
+      <details><summary>A voice-emotion model for delivery</summary>
+        <p><b>What was tried:</b> A speech model scored the energy and the pleasantness of every line, and proposed a note when the voice was light in a dark moment or flat in an intense one.</p>
+        <p><b>Result:</b> Two notes proposed, none confirmed: the verifier heard one delivery as fitting the scene and judged the other a deliberate choice for the character. The lines the strategists called "too positive" and "robotic" measured as average.</p></details>
+      <details><summary>Sending everything through one gateway</summary>
+        <p><b>What was tried:</b> All model calls through OpenRouter instead of calling Gemini directly.</p>
+        <p><b>Result:</b> 10 notes found on episode A against 12 to 15, because the gateway gives no control over the frame rate or the resolution of the video.</p></details>
+      <details><summary>A cheaper model, or more reasoning, for the scene critic</summary>
+        <p><b>What was tried:</b> A cheaper model for the step that reviews each scene, and separately the highest reasoning level on the usual model.</p>
+        <p><b>Result:</b> The cheaper model found 4 to 5 fewer notes per episode. With high reasoning the model spent its whole output allowance thinking, most calls returned nothing, and the step cost seven times more.</p></details>
     </div>
 
     <h2 class="h2">1. Pipeline data flow</h2>

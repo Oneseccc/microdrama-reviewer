@@ -66,6 +66,13 @@ about 700 and cost $4.46 at Standard prices (about $4.85 on the bill), with ever
   - A cheaper model for the scene critic: 4–5 fewer notes found per episode.
   - High reasoning on the scene critic: the model spent its whole output allowance thinking, most calls returned
     nothing, and the stage cost seven times more.
+  - Measuring tools in place of asking a model: a face comparison, a mouth-movement measure and a voice-emotion
+    model, each proposing notes for the verifier. On the three episodes they proposed four notes and the verifier
+    confirmed none, so they are not in the live tool. Method and numbers: [docs/measured-checks.md](docs/measured-checks.md).
+
+  - A reviewer described from all the strategists' notes (eight questions for every shot, a fix in each note):
+    12–14 on A and 1–3 on C, no gain. Taking the limited notes from the whole episode, or lifting the limits: no
+    gain either, so the misses happen before the notes are selected (README, "Where it stands").
 
 ## What I would do next
 
