@@ -9,6 +9,11 @@ that was never worded keeps its raw sentence, and a pair the judge never saw cou
 numbers can only understate the current rules, never flatter them.
 
     uv run python -m eval.reselect eval/out/<arm>/r0/<cut>          # writes result.current.json next to result.json
+    uv run python -m eval.reselect eval/out/<arm>/r0/<cut> --word   # also asks for the wordings that were never asked
+
+--word is the one exception to "no model call": a shown note with no saved wording is sent to the wording model
+once (text only, the cheapest model of the review) and the answer is saved in the run's cache, so a later run
+without --word finds it. Nothing else is ever asked.
 """
 import argparse
 import asyncio
@@ -50,15 +55,26 @@ class SavedAnswers(DiskCache):
 
 
 class Counting:
-    def __init__(self, inner) -> None:
-        self.inner, self.missing = inner, Counter()
+    """Counts the questions with no saved answer. Given `live`, a missing wording (and nothing else) is asked there."""
+
+    def __init__(self, inner, live=None) -> None:
+        self.inner, self.live, self.missing, self.asked = inner, live, Counter(), Counter()
 
     async def ask(self, **kw):
+        stage = kw.get("stage")
         try:
             return await self.inner.ask(**kw)
         except LLMError:
-            self.missing[kw.get("stage")] += 1
+            if self.live is None or stage != "wording":
+                self.missing[stage] += 1
+                raise
+        try:
+            answer = await self.live.ask(**kw)
+        except LLMError:
+            self.missing[stage] += 1
             raise
+        self.asked[stage] += 1
+        return answer
 
 
 def load_context(run: Path) -> ReviewContext:
@@ -86,11 +102,13 @@ async def first_pass_notes(run: Path, llm) -> set[tuple[int, str]] | None:
     return {(c.shot, c.claim) for c in ctx.candidates}
 
 
-async def reselect(run: Path, cache: Path, dataset: Path) -> dict:
+async def reselect(run: Path, cache: Path, dataset: Path, word_key: str | None = None) -> dict:
     # The proxy is only hashed for the cache key; nothing is uploaded, because every answer is a cache hit.
     answers = SavedAnswers(cache)
     openrouter = OpenRouterLLM(CostLedger(), answers, NO_KEY, run)
-    llm = Counting(Router("google", openrouter, GoogleLLM(CostLedger(), answers, NO_KEY)))
+    spent = CostLedger()
+    live = OpenRouterLLM(spent, DiskCache(cache), word_key, run) if word_key else None
+    llm = Counting(Router("google", openrouter, GoogleLLM(CostLedger(), answers, NO_KEY)), live)
     result = json.loads((run / "result.json").read_text(encoding="utf-8"))
     cut = next(c for c in load_cuts(dataset) if c.name == result["cut"])
 
@@ -117,7 +135,9 @@ async def reselect(run: Path, cache: Path, dataset: Path) -> dict:
         notes=[dict(time=n.time, text=n.text, matched=j in {j for _, j in strict}) for j, n in enumerate(cut.notes)],
         reselected=dict(source="result.json", critic_passes=config.MODES[config.DEFAULT_MODE].critic_runs,
                         candidates_before=before, candidates_kept=len(ctx.candidates),
-                        never_worded=never_worded, filter_votes_missing=llm.missing.get("filter", 0),
+                        never_worded=never_worded, worded_now=llm.asked.get("wording", 0),
+                        worded_now_usd=round(spent.total_usd(), 5),
+                        filter_votes_missing=llm.missing.get("filter", 0),
                         judge_answers_missing=judge.missing.get("judge", 0),
                         extra_timecodes=sum(len(i.also_at) for i in ctx.issues)))
 
@@ -127,14 +147,18 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("run", type=Path, help="a run folder written by eval/run.py")
     ap.add_argument("--cache", type=Path, help="the run's cache folder (default: eval/out/cache/<r-folder of the run>)")
+    ap.add_argument("--word", action="store_true",
+                    help="ask the wording model for the shown notes that have no saved wording (needs OPENROUTER_API_KEY)")
     args = ap.parse_args()
     cache = args.cache or Path("eval/out/cache") / args.run.parent.name
-    out = asyncio.run(reselect(args.run, cache, Path(os.environ["DATASET_DIR"])))
+    key = os.environ["OPENROUTER_API_KEY"] if args.word else None
+    out = asyncio.run(reselect(args.run, cache, Path(os.environ["DATASET_DIR"]), key))
     (args.run / "result.current.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
     r = out["reselected"]
     print(f"{out['cut']}: {out['score']['n_issues']} notes, {out['score']['matched']} strict, "
           f"{out['score_lenient']['matched']} lenient of {out['score']['n_human']}; "
           f"{r['extra_timecodes']} extra timecodes; never worded {r['never_worded']}, "
+          f"worded now {r['worded_now']} (${r['worded_now_usd']}), "
           f"judge answers missing {r['judge_answers_missing']}, filter votes missing {r['filter_votes_missing']}")
 
 

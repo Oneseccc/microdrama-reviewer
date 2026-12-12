@@ -331,12 +331,15 @@ has been run since that change, so its effect on a bill is not confirmed.
 | Last full run: verifier told about scenes and costume changes; repeated notes merged | 2–5 | 36 | about $12.30 | 789 s |
 | **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **2–5** | **31** | **not run** | **not run** |
 
-**How the "Current" rows were measured.** No model was called for them. `eval/reselect.py` takes the saved
+**How the "Current" rows were measured.** No review was run for them. `eval/reselect.py` takes the saved
 candidates and verdicts of the last full run, keeps the scene-critic notes of the first pass only, and decides
 again which notes are shown with the current rules, answering every model question from that run's saved answers.
-A question that was never asked is not asked: six notes (two on B, four on C) were never worded and keep their raw
-sentence, and a pair the judge never saw counts as not matched. Replaying the whole pipeline the same way through
-the new scheduler, with the old rules switched on, reproduces the last full runs of A and C note for note.
+A question that was never asked is not asked, with one exception: six notes (two on B, four on C) that the last
+full runs did not show had no one-sentence wording, so the wording model was asked for those six afterwards
+(`--word`; six text-only calls, $0.00035 in total by the logged price). A pair the judge never saw still counts as
+not matched (42 judge answers, all for four of those six notes: 12 on B and 30 on C), so the Current rows of B and
+C can only understate. Replaying the whole pipeline the same way through the new scheduler, with the old rules
+switched on, reproduces the last full runs of A and C note for note.
 
 | All three episodes | Notes written | Found, strict | Found, lenient |
 |---|---|---|---|
@@ -412,7 +415,7 @@ $12.30 and took about 13 minutes (see the cost note under Experiments).
 ## Tests
 
 ```bash
-uv run pytest            # 118 tests, no network or model calls
+uv run pytest            # 122 tests, no network or model calls
 cd worker && npm test    # Worker helpers
 ```
 
@@ -453,10 +456,12 @@ uv run python -m eval.run --arm baseline --baseline      # one prompt to a visio
 Model answers are cached on disk, so re-scoring an unchanged stage costs nothing.
 
 `eval/reselect.py` goes one step further for changes to the last stage only: it decides again which notes of a saved
-run are shown, from that run's saved answers and without calling a model.
+run are shown, from that run's saved answers and without calling a model. With `--word` it asks the wording model
+for the shown notes that have no saved one-sentence wording, and for nothing else.
 
 ```bash
-uv run python -m eval.reselect eval/out/<arm>/r0/<cut>      # writes result.current.json next to result.json
+uv run python -m eval.reselect eval/out/<arm>/r0/<cut>          # writes result.current.json next to result.json
+uv run python -m eval.reselect eval/out/<arm>/r0/<cut> --word   # also words the notes that were never worded
 ```
 
 ## Known limits
