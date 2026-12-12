@@ -118,6 +118,10 @@ MAX_ALSO_AT = 8  # extra timecodes one note may carry
 DROP_RESTATED = True  # one fault on one shot described by two checks in the same words is one note
 SAME_NOTE_SHARED_WORDS = 5
 SAME_NOTE_OVERLAP = 0.5
+# A kind of note with more notes than its limit, and the judgement notes when they exceed the cap, lose notes.
+# Off: the earliest in the episode are kept (every result up to 12 December 2026). On: the kept ones are taken
+# from the whole length of the episode, one from each equal stretch of it.
+SPREAD_NOTES = os.environ.get("SPREAD_NOTES", "0") == "1"
 MAX_NOTES_PER_RULE = 2
 MAX_NOTES_PER_KIND = 4  # editorial notes of one kind (framing, logic, ...) per episode
 MAX_REPEATS_PER_CHECK = 3  # repeats of one measured check (garbled text, volume jump, ...) per episode

@@ -62,3 +62,12 @@ def test_a_live_wording_that_fails_counts_as_missing():
     with pytest.raises(LLMError):
         asyncio.run(llm.ask(stage="wording"))
     assert llm.missing == {"wording": 1} and not llm.asked
+
+
+def test_the_judge_client_is_asked_about_unseen_pairs_and_about_nothing_else():
+    live = Live()
+    judge = Counting(Saved(set()), live, stages=("judge",))
+    assert asyncio.run(judge.ask(stage="judge")) == "live judge"
+    with pytest.raises(LLMError):
+        asyncio.run(judge.ask(stage="wording"))
+    assert live.calls == ["judge"] and judge.asked == {"judge": 1} and judge.missing == {"wording": 1}

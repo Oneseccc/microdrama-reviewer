@@ -345,27 +345,28 @@ re-selected one 13–19.
 |---|---|---|---|---|
 | Models above, plus a limit per kind of note | 2–5 | 44 | about $12.30 | 789 s |
 | Last full run: verifier told about scenes and costume changes; repeated notes merged | 2–5 | 36 | about $12.30 | 789 s |
-| **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **2–5** | **31** | **not run** | **not run** |
+| **Current: one scene-critic pass, rule notes outside the cap, repeated remarks folded (re-selected, see below)** | **3–6** | **31** | **not run** | **not run** |
 
 **How the "Current" rows were measured.** No review was run for them. `eval/reselect.py` takes the saved
 candidates and verdicts of the last full run, keeps the scene-critic notes of the first pass only, and decides
 again which notes are shown with the current rules, answering every model question from that run's saved answers.
 A question that was never asked is not asked, with one exception: six notes (two on B, four on C) that the last
 full runs did not show had no one-sentence wording, so the wording model was asked for those six afterwards
-(`--word`; six text-only calls, $0.00035 in total by the logged price). A pair the judge never saw still counts as
-not matched (42 judge answers, all for four of those six notes: 12 on B and 30 on C), so the Current rows of B and
-C can only understate. Replaying the whole pipeline the same way through the new scheduler, with the old rules
+(`--word`; six text-only calls, $0.00035 in total by the logged price). A pair the judge never saw counted as
+not matched at first (42 judge answers, all for four of those six notes: 12 on B and 30 on C). Those pairs were
+judged afterwards (`--judge`, $0.002 by the logged price): B stays at 1–4 and C goes from 2–5 to 3–6. Replaying the whole pipeline the same way through the new scheduler, with the old rules
 switched on, reproduces the last full runs of A and C note for note.
 
 | All three episodes | Notes written | Found, strict | Found, lenient |
 |---|---|---|---|
 | Last full runs | 112 | 12 | 23 |
 | One scene-critic pass, rule notes outside the cap | 110 | 16 | 28 |
-| The same, with repeated remarks folded (current) | 103 | 15 | 27 |
+| The same, with repeated remarks folded (current) | 103 | 16 | 28 |
 
-Folding puts 29 further timecodes on those 103 notes. The one match it costs is a second "shot too short" note on
+Folding puts 29 further timecodes on those 103 notes. It costs one match, a second "shot too short" note on
 episode A: its place is still there, as a timecode on the first such note, but only a note's first timecode is
-scored.
+scored. The current row has every pair judged, which added one match on episode C; the row above it was computed
+before that.
 
 What the experiments showed:
 
@@ -401,6 +402,14 @@ What the experiments showed:
   comparison found no changed face, and it scored the one shot a strategist called "a different character" as an
   ordinary shot of her. The method, the numbers and how to run it again are in
   [docs/measured-checks.md](docs/measured-checks.md).
+- **Which notes a limit keeps is not where the misses come from.** A kind of note is limited to four, and the four
+  kept are the earliest in the episode. On episode C that drops confirmed notes from the second half, where 11 of
+  the 16 reference notes are. Taking the kept notes from the whole length of the episode instead (`SPREAD_NOTES`)
+  was replayed on five saved runs, three with `principles` and two with `strategist`: C gains one and two strict
+  matches, A loses three in both runs, B loses one lenient match; 26 strict matches in all against 29. It stays
+  off. With every limit lifted the three `principles` runs show 43, 53 and 45 notes and find 13–19, 1–4 and 4–7:
+  one more match per episode at most, for 8 to 16 more notes. The reference notes that are missed were never
+  proposed by any check, so the limits are not the place to gain them.
 - **Not measured: speed.** Running stages side by side and allowing 12 Gemini and 8 OpenRouter calls at a time
   (6 and 4 before) changes no answer, which the replay confirms, but how much time it saves needs a paid review.
   A provider that answers "too many requests" holds all calls to it for 4 to 32 seconds instead of failing.
@@ -508,7 +517,7 @@ The scene critic and the note filter are given a description of the reviewer. Th
 
 `strategist` has been measured on two episodes, one run each. Episode A: 12–14 of 38 found with 35 notes, against
 12–18 (re-selected from the saved run) and 10–12 (the live run) for `principles`. Episode C: 1–3 of 16 with 33
-notes, against 2–5 with 31. No gain on either, so `principles` stays the default. Episode B has not been run with
+notes, against 3–6 with 31. No gain on either, so `principles` stays the default. Episode B has not been run with
 it. It was written with all five example episodes in view, so a score on those episodes will flatter it;
 an episode it has never seen is the fair test. For that reason its prompts hold no object, name or line from an
 example episode, also not as an example.
@@ -528,7 +537,12 @@ for the shown notes that have no saved one-sentence wording, and for nothing els
 ```bash
 uv run python -m eval.reselect eval/out/<arm>/r0/<cut>          # writes result.current.json next to result.json
 uv run python -m eval.reselect eval/out/<arm>/r0/<cut> --word   # also words the notes that were never worded
+uv run python -m eval.reselect eval/out/<arm>/r0/<cut> --word --judge --out result.trial.json   # a trial of a rule
 ```
+
+`--judge` asks the judge about the pairs it never saw (a newly shown note against the reference notes near it), so
+a changed rule is scored instead of counted as not matched; `--out` keeps the trial out of `result.current.json`.
+A run made with `REVIEWER_PROFILE=strategist` has to be replayed with the same setting.
 
 ## Known limits
 

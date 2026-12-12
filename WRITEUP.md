@@ -30,14 +30,14 @@ Three episodes, one run each, so these are indications and not stable rates.
 |---|---|---|---|---|---|
 | A, 87 s | 38 | 0 found | 12–18 found (32–47%) | 35 | 1.3 s |
 | B, 166 s | 14 | 0–2 found | 1–4 found (7–29%) | 37 | 1.6 s |
-| C, 156 s | 16 | not run | 2–5 found (12–31%) | 31 | 0.9 s |
+| C, 156 s | 16 | not run | 3–6 found (19–38%) | 31 | 0.9 s |
 
 These are the notes the current rules select from the last full runs, computed from the saved model answers without
 new model calls (README, "Experiments"). The last full runs themselves, with two scene-critic passes and the older
 selection, found 9–14, 1–4 and 2–5 with 31, 45 and 36 issues. One new run of the current set-up on episode A, through
 the live site, found 10–12 with 33 issues (13–16 when the extra timecodes of folded notes are counted).
 
-Share of the system's issues that matched a reference note: 34–51% on A, 3–11% on B, 6–16% on C. Some unmatched issues are real
+Share of the system's issues that matched a reference note: 34–51% on A, 3–11% on B, 10–19% on C. Some unmatched issues are real
 (for example garbled on-screen text and a coat that changes between shots) but were not in the reference notes, so
 this understates precision by an amount I could not measure.
 

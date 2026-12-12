@@ -13,7 +13,9 @@ numbers can only understate the current rules, never flatter them.
 
 --word is the one exception to "no model call": a shown note with no saved wording is sent to the wording model
 once (text only, the cheapest model of the review) and the answer is saved in the run's cache, so a later run
-without --word finds it. Nothing else is ever asked.
+without --word finds it. --judge is the second: the judge is asked about the pairs it never saw (three votes
+each, by the strict and by the lenient rule), so a newly shown note is scored instead of counted as not matched.
+--out names the file to write, so a trial does not replace result.current.json.
 """
 import argparse
 import asyncio
@@ -55,17 +57,19 @@ class SavedAnswers(DiskCache):
 
 
 class Counting:
-    """Counts the questions with no saved answer. Given `live`, a missing wording (and nothing else) is asked there."""
+    """Counts the questions with no saved answer. Given `live`, a missing answer of a stage in `stages` (and of no
+    other stage) is asked there."""
 
-    def __init__(self, inner, live=None) -> None:
+    def __init__(self, inner, live=None, stages=("wording",)) -> None:
         self.inner, self.live, self.missing, self.asked = inner, live, Counter(), Counter()
+        self.stages = set(stages)
 
     async def ask(self, **kw):
         stage = kw.get("stage")
         try:
             return await self.inner.ask(**kw)
         except LLMError:
-            if self.live is None or stage != "wording":
+            if self.live is None or stage not in self.stages:
                 self.missing[stage] += 1
                 raise
         try:
@@ -102,7 +106,8 @@ async def first_pass_notes(run: Path, llm) -> set[tuple[int, str]] | None:
     return {(c.shot, c.claim) for c in ctx.candidates}
 
 
-async def reselect(run: Path, cache: Path, dataset: Path, word_key: str | None = None) -> dict:
+async def reselect(run: Path, cache: Path, dataset: Path, word_key: str | None = None,
+                   judge_key: str | None = None) -> dict:
     # The proxy is only hashed for the cache key; nothing is uploaded, because every answer is a cache hit.
     answers = SavedAnswers(cache)
     openrouter = OpenRouterLLM(CostLedger(), answers, NO_KEY, run)
@@ -122,7 +127,9 @@ async def reselect(run: Path, cache: Path, dataset: Path, word_key: str | None =
     for issue in ctx.issues:  # evidence is listed by finalize from the run folder
         issue.evidence = [name for name in issue.evidence if (run / "evidence" / name).exists()]
 
-    judge = Counting(openrouter)
+    judged = CostLedger()
+    judge = Counting(openrouter, OpenRouterLLM(judged, DiskCache(cache), judge_key, run) if judge_key else None,
+                     stages=("judge",))
     pairs = candidate_pairs(ctx.issues, cut.notes, ctx.shots)
     strict = assign(await judge_pairs(pairs, ctx.issues, cut.notes, judge))
     lenient = assign(await judge_pairs(pairs, ctx.issues, cut.notes, judge, lenient=True))
@@ -139,6 +146,8 @@ async def reselect(run: Path, cache: Path, dataset: Path, word_key: str | None =
                         worded_now_usd=round(spent.total_usd(), 5),
                         filter_votes_missing=llm.missing.get("filter", 0),
                         judge_answers_missing=judge.missing.get("judge", 0),
+                        judged_now=judge.asked.get("judge", 0), judged_now_usd=round(judged.total_usd(), 5),
+                        reviewer=config.REVIEWER_PROFILE, spread_notes=config.SPREAD_NOTES,
                         extra_timecodes=sum(len(i.also_at) for i in ctx.issues)))
 
 
@@ -149,17 +158,23 @@ def main() -> None:
     ap.add_argument("--cache", type=Path, help="the run's cache folder (default: eval/out/cache/<r-folder of the run>)")
     ap.add_argument("--word", action="store_true",
                     help="ask the wording model for the shown notes that have no saved wording (needs OPENROUTER_API_KEY)")
+    ap.add_argument("--judge", action="store_true",
+                    help="ask the judge about the pairs it never saw, so they are not counted as not matched "
+                         "(needs OPENROUTER_API_KEY)")
+    ap.add_argument("--out", default="result.current.json", help="name of the file written into the run folder")
     args = ap.parse_args()
     cache = args.cache or Path("eval/out/cache") / args.run.parent.name
     key = os.environ["OPENROUTER_API_KEY"] if args.word else None
-    out = asyncio.run(reselect(args.run, cache, Path(os.environ["DATASET_DIR"]), key))
-    (args.run / "result.current.json").write_text(json.dumps(out, indent=1), encoding="utf-8")
+    judge_key = os.environ["OPENROUTER_API_KEY"] if args.judge else None
+    out = asyncio.run(reselect(args.run, cache, Path(os.environ["DATASET_DIR"]), key, judge_key))
+    (args.run / args.out).write_text(json.dumps(out, indent=1), encoding="utf-8")
     r = out["reselected"]
     print(f"{out['cut']}: {out['score']['n_issues']} notes, {out['score']['matched']} strict, "
           f"{out['score_lenient']['matched']} lenient of {out['score']['n_human']}; "
           f"{r['extra_timecodes']} extra timecodes; never worded {r['never_worded']}, "
           f"worded now {r['worded_now']} (${r['worded_now_usd']}), "
-          f"judge answers missing {r['judge_answers_missing']}, filter votes missing {r['filter_votes_missing']}")
+          f"judge answers missing {r['judge_answers_missing']}, judged now {r['judged_now']} "
+          f"(${r['judged_now_usd']}), filter votes missing {r['filter_votes_missing']}")
 
 
 if __name__ == "__main__":

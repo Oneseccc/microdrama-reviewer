@@ -264,3 +264,30 @@ async def test_the_filter_is_given_the_chosen_reviewer_profile(ctx3, monkeypatch
         await finalize_stage(ctx3, llm)
         asked = [c["prompt"] for c in llm.calls if "A tool proposed this note" in c["prompt"]]
         assert len(asked) == 3 and all(p.startswith(text) for p in asked)
+
+
+def test_spread_pick_takes_one_note_from_each_stretch_of_the_episode():
+    from app.stages.finalize import spread_pick
+    t = lambda x: x
+    assert spread_pick([1, 2, 3, 4, 90, 95], 4, t, 100.0) == [1, 3, 90, 95]     # two stretches are empty: filled evenly
+    assert spread_pick([5, 10, 30, 55, 60, 80, 99], 4, t, 100.0) == [5, 30, 55, 80]
+    assert spread_pick([3, 1, 2], 5, t, 100.0) == [1, 2, 3]                       # fewer than asked: all of them
+    assert spread_pick([10, 20, 120], 2, t, 100.0) == [10, 120]                   # a time past the end still counts
+    assert spread_pick([1, 2], 0, t, 100.0) == []
+
+
+async def test_spreading_keeps_notes_from_the_end_of_the_episode_and_is_off_by_default(ctx3, monkeypatch):
+    from app import config
+    ctx3.shots = [Shot(index=i, start=i * 10.0, end=i * 10.0 + 10.0) for i in range(10)]
+
+    async def shown() -> list[int]:
+        ctx3.candidates = [cand(f"k{i}", shot=i, claim=f"remark number {'abcdefghij'[i]}", source="critic:clarity",
+                                verify_on="none") for i in range(10)]
+        ctx3.verdicts = {c.id: verdict(c.id) for c in ctx3.candidates}
+        await finalize_stage(ctx3, KeepAll({}))
+        return [i.shot for i in ctx3.issues]
+
+    assert not config.SPREAD_NOTES
+    assert await shown() == [0, 1, 2, 3]
+    monkeypatch.setattr(config, "SPREAD_NOTES", True)
+    assert await shown() == [0, 3, 5, 8]

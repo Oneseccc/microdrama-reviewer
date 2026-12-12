@@ -89,6 +89,30 @@ def dedupe(cands: list[Candidate]) -> list[Candidate]:
     return out
 
 
+def spread_pick(items: list, n: int, time, end: float) -> list:
+    """n of the items, taken from the whole length of the episode instead of from its start.
+
+    The episode (0 to `end` seconds) is cut into n equal stretches and the first item of each stretch is taken. A
+    stretch with no item gives its place to the items not taken yet, again spaced evenly. Returned in time order."""
+    items = sorted(items, key=time)
+    if n <= 0:
+        return []
+    if len(items) <= n:
+        return items
+    width = max(end, max(time(c) for c in items) + 1e-6) / n
+    chosen, rest, seen = [], [], set()
+    for c in items:
+        stretch = min(n - 1, int(time(c) / width))
+        if stretch in seen:
+            rest.append(c)
+        else:
+            seen.add(stretch)
+            chosen.append(c)
+    need = n - len(chosen)
+    chosen += [rest[int((i + 0.5) * len(rest) / need)] for i in range(need)]
+    return sorted(chosen, key=time)
+
+
 def editorial_cap(n_shots: int, divisor: float = 2.0) -> int:
     return max(8, min(40, round(n_shots / divisor)))
 
@@ -223,8 +247,29 @@ async def finalize_stage(ctx, llm) -> None:
         mechanical = c.source.startswith("rule:")
         return (1 if mechanical else 0, 0 if severity_for(c) == "critical" else 1, c.shot)
 
+    end = ctx.shots[-1].end if ctx.shots else 0.0
+
+    def starts(c: Candidate) -> float:
+        return ctx.shots[c.shot].start
+
+    def across(cands: list[Candidate], n: int) -> list[Candidate]:
+        """n of the notes: every critical one first, then minor ones from the whole length of the episode."""
+        critical = [c for c in cands if severity_for(c) == "critical"]
+        if len(critical) >= n:
+            return spread_pick(critical, n, starts, end)
+        return critical + spread_pick([c for c in cands if severity_for(c) != "critical"], n - len(critical), starts, end)
+
     def limited(cands: list[Candidate], limit_for) -> list[Candidate]:
         """Keeps the best-ranked notes of each kind, so one kind of note cannot fill the list."""
+        if config.SPREAD_NOTES:
+            kinds: dict[str, list[Candidate]] = {}
+            for c in cands:
+                kinds.setdefault(c.source, []).append(c)
+            kept = set()
+            for group in kinds.values():
+                limit = limit_for(group[0])
+                kept |= {c.id for c in (group if limit is None else across(group, limit))}
+            return [c for c in sorted(cands, key=rank) if c.id in kept]
         counts: dict[str, int] = {}
         out = []
         for c in sorted(cands, key=rank):
@@ -241,10 +286,11 @@ async def finalize_stage(ctx, llm) -> None:
     if config.RULES_OUTSIDE_CAP:
         # The cap bounds the judgement notes. Rule notes are already bounded per rule, so they no longer
         # lose their place to the cap when an episode has many judgement notes.
-        editorial = ([c for c in editorial if not c.source.startswith("rule:")][:cap]
+        judgement = [c for c in editorial if not c.source.startswith("rule:")]
+        editorial = ((across(judgement, cap) if config.SPREAD_NOTES else judgement[:cap])
                      + [c for c in editorial if c.source.startswith("rule:")])
     else:
-        editorial = editorial[:cap]
+        editorial = across(editorial, cap) if config.SPREAD_NOTES else editorial[:cap]
     # Distorted faces, hands and objects and character changes are never limited: the brief asks for every one.
     brief = limited(
         [c for c in survivors if c.lane != "editorial"],
